@@ -227,6 +227,14 @@ class GoogleCalendarConnection(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     refresh_token_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
     calendar_id: Mapped[str] = mapped_column(String(255), default="primary", nullable=False)
+    # Google's incremental-sync cursor. None means the next sync is a full sync.
+    sync_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Shown in the app as "Connected as ..."; the primary calendar's summary is the account email.
+    account_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # A periodic full re-sync picks up recurring instances that drifted into the stored horizon.
+    full_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 class PublicProfile(Base):
     __tablename__ = 'public_profiles'

@@ -14,6 +14,7 @@ import { BuildingSheet } from './BuildingSheet';
 import { EventDetail } from './EventDetail';
 import { FiltersSheet } from './FiltersSheet';
 import { MyDayScreen } from './MyDayScreen';
+import { ProfileScreen } from './ProfileScreen';
 import { SearchScreen } from './SearchScreen';
 
 type Tone = 'green' | 'focus' | 'muted' | 'plain';
@@ -51,7 +52,7 @@ export function MapScreen() {
   const [filtersOpen, setFiltersOpen] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [eventId, setEventId] = useState<string | null>(null);
-  const [tab, setTab] = useState<'map' | 'day'>('map');
+  const [tab, setTab] = useState<'map' | 'day' | 'profile'>('map');
   const [searching, setSearching] = useState(false);
   const [addedIds, setAddedIds] = useState<string[]>([]);
 
@@ -75,6 +76,8 @@ export function MapScreen() {
     <SafeAreaView style={styles.screen}>
       {tab === 'day' ? (
         <MyDayScreen addedIds={addedIds} />
+      ) : tab === 'profile' ? (
+        <ProfileScreen />
       ) : searching ? (
         <SearchScreen
           onCancel={() => setSearching(false)}
@@ -212,9 +215,22 @@ export function MapScreen() {
           </View>
           {tab === 'day' ? <View style={styles.tabMark} /> : null}
         </Pressable>
+        <Pressable
+          style={styles.tab}
+          onPress={() => {
+            setEventId(null);
+            setSelectedId(null);
+            setSearching(false);
+            setTab('profile');
+          }}
+        >
+          <Text style={[styles.tabIcon, tab !== 'profile' && styles.tabIdleIcon]}>◯</Text>
+          <Text style={[styles.tabLabel, tab !== 'profile' && styles.tabIdle]}>Profile</Text>
+          {tab === 'profile' ? <View style={styles.tabMark} /> : null}
+        </Pressable>
       </View>
       <BuildingSheet
-        building={eventId || searching || tab === 'day' || filtersOpen ? null : selectedBuilding}
+        building={eventId || searching || tab !== 'map' || filtersOpen ? null : selectedBuilding}
         onClose={() => setSelectedId(null)}
         onOpenEvent={setEventId}
       />

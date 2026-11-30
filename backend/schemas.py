@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Literal
 
 from pydantic import (
@@ -6,6 +6,7 @@ from pydantic import (
     EmailStr,
     Field,
     ConfigDict,
+    field_serializer,
     model_validator,
 )
 
@@ -115,6 +116,13 @@ class EventResponse(BaseModel):
     source: str | None = None
     source_url: str | None = None
     external_id: str | None = None
+
+    # The database stores naive UTC. Mark it as UTC so clients do not read it as local time.
+    @field_serializer("start_time", "end_time")
+    def serialize_utc(self, value: datetime) -> str:
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc).isoformat()
 
 
 class TravelPreferencesInput(BaseModel):

@@ -1,0 +1,151 @@
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
+
+// --------------------------------------------------
+// Server address
+// --------------------------------------------------
+
+function defaultApiUrl() {
+  const configured = process.env.EXPO_PUBLIC_API_URL;
+  if (configured) return configured.replace(/\/$/, '');
+  // In development a phone loads the app from the computer running Expo, which is
+  // usually the same computer running the backend, so reuse that host.
+  const host = Constants.expoConfig?.hostUri?.split(':')[0];
+  if (host && Platform.OS !== 'web') return `http://${host}:8000`;
+  return 'http://localhost:8000';
+}
+
+export const API_URL = defaultApiUrl();
+
+// --------------------------------------------------
+// Request helper
+// --------------------------------------------------
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+let authToken: string | null = null;
+let onUnauthorized: (() => void) | null = null;
+
+export function setAuthToken(token: string | null) {
+  authToken = token;
+}
+
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  onUnauthorized = handler;
+}
+
+function messageFrom(data: unknown, status: number): string {
+  const detail = (data as { detail?: unknown } | null)?.detail;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
+    // FastAPI validation errors: [{ loc, msg }]
+    const first = detail[0] as { msg?: string };
+    return (first.msg ?? 'Invalid input').replace(/^Value error, /, '');
+  }
+  if (detail && typeof detail === 'object' && 'message' in detail) {
+    return String((detail as { message: unknown }).message);
+  }
+  return `Request failed (${status})`;
+}
+
+type RequestOptions = { method?: string; body?: unknown; auth?: boolean };
+
+export async function api<T>(path: string, { method = 'GET', body, auth = true }: RequestOptions = {}): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (auth && authToken) headers.Authorization = `Bearer ${authToken}`;
+
+  let response: Response;
+  try {
+    response = await fetch(API_URL + path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, `Can't reach the Day Map server at ${API_URL}. Is the backend running?`);
+  }
+
+  const text = await response.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+
+  if (!response.ok) {
+    if (response.status === 401 && auth && authToken) onUnauthorized?.();
+    throw new ApiError(response.status, messageFrom(data, response.status));
+  }
+  return data as T;
+}
+
+// --------------------------------------------------
+// Types
+// --------------------------------------------------
+
+export type User = {
+  id: number;
+  name: string;
+  email: string;
+  is_admin: boolean;
+  interests: string;
+};
+
+export type CalendarStatus = {
+  configured: boolean;
+  connected: boolean;
+  account: string | null;
+  last_synced_at: string | null;
+  last_error: string | null;
+};
+
+export type SyncResult = {
+  mode: 'full' | 'incremental';
+  added: number;
+  updated: number;
+  removed: number;
+  complete: boolean;
+  last_synced_at: string;
+};
+
+export type Commitment = {
+  id: number;
+  title: string;
+  location: string;
+  start_time: string;
+  end_time: string;
+  source: string;
+};
+
+// --------------------------------------------------
+// Endpoints
+// --------------------------------------------------
+
+export const authApi = {
+  login: (email: string, password: string) =>
+    api<{ access_token: string }>('/auth/login', { method: 'POST', body: { email, password }, auth: false }),
+  register: (name: string, email: string, password: string) =>
+    api<User>('/auth/register', { method: 'POST', body: { name, email, password }, auth: false }),
+  me: () => api<User>('/users/me'),
+  updateMe: (changes: Partial<Pick<User, 'name' | 'interests'>>) =>
+    api<User>('/users/me', { method: 'PATCH', body: changes }),
+};
+
+export const calendarApi = {
+  status: () => api<CalendarStatus>('/google-calendar/status'),
+  authorizeUrl: (appRedirect: string) =>
+    api<{ authorization_url: string }>(
+      `/google-calendar/authorize?app_redirect=${encodeURIComponent(appRedirect)}`,
+    ),
+  sync: (full = false) => api<SyncResult>(`/google-calendar/sync${full ? '?full=true' : ''}`, { method: 'POST' }),
+  disconnect: () => api<{ message: string }>('/google-calendar/disconnect', { method: 'DELETE' }),
+  commitments: () => api<Commitment[]>('/calendar/commitments'),
+};

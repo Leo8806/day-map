@@ -1,13 +1,14 @@
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Depends, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from database import Base, engine, get_db, SessionLocal
+from database import get_db, init_db, SessionLocal
 from models import User, Event, SavedEvent, ScheduledEvent, CalendarCommitment, Building, TravelPreference, FriendRequest, GoogleCalendarConnection
 from schemas import (
     UserCreate,
@@ -32,12 +33,17 @@ from pwdlib import PasswordHash
 # Database Setup
 # --------------------------------------------------
 
-Base.metadata.create_all(bind=engine)
+init_db()
 
 password_hash = PasswordHash.recommended()
 
 DEMO_EMAIL = "demo@daymap.app"
 DEMO_PASSWORD = "daymap-demo"
+CAMPUS_TZ = ZoneInfo("America/New_York")
+
+
+def to_utc_naive(dt: datetime) -> datetime:
+    return dt.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def seed_demo_data() -> None:
@@ -60,10 +66,11 @@ def seed_demo_data() -> None:
         if db.query(Event).count() > 0:
             return
 
-        today = datetime.now().replace(second=0, microsecond=0)
+        # Sample times are Philadelphia wall-clock times; the database stores naive UTC.
+        today = datetime.now(CAMPUS_TZ).replace(second=0, microsecond=0)
 
         def at(hour: int, minute: int) -> datetime:
-            return today.replace(hour=hour, minute=minute)
+            return to_utc_naive(today.replace(hour=hour, minute=minute))
 
         samples = [
             ("Biotech coffee chat", "Meet students and researchers in biotech.", "Houston Hall · 2nd floor", at(12, 30), at(13, 15), "Career"),
@@ -134,10 +141,6 @@ app.add_middleware(
 # --------------------------------------------------
 # Helpers
 # --------------------------------------------------
-
-def to_utc_naive(dt: datetime) -> datetime:
-    return dt.astimezone(timezone.utc).replace(tzinfo=None)
-
 
 # --------------------------------------------------
 # Health

@@ -74,10 +74,10 @@ This project is being developed for **CIS 4120: Human-Computer Interaction** at 
 
 - Import calendar events using `.ics` files
 - Export schedules as `.ics` files
-- Google Calendar OAuth integration scaffolded but not yet configured
+- Connect Google Calendar (read-only OAuth) with incremental `syncToken` sync on app open and from a Sync button; setup in [backend/GOOGLE_CALENDAR_SETUP.md](backend/GOOGLE_CALENDAR_SETUP.md)
 - Retrieve upcoming scheduled events through a reminder endpoint
 
-Actual push notifications and automatic Google Calendar synchronization are not yet implemented.
+Push notifications and Google Calendar push webhooks (`events.watch`) are not yet implemented.
 
 ## Technology Stack
 
