@@ -1,26 +1,69 @@
-import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { alternatives, type Alternative } from '../data';
+import { ApiError, discoveryApi, type DiscoveryEvent } from '../api';
+import { fitLabel, useDay } from '../day';
 import { colors } from '../theme';
+import { campusRange } from '../time';
 
 export function FixConflictSheet({
   visible,
+  eventId,
+  eventTitle,
   onClose,
-  onSwap,
-  kicker = 'INSTEAD OF BIOTECH PANEL',
-  headline = '3 things you can make.',
-  verb = 'Swap in',
+  onSwapped,
 }: {
   visible: boolean;
+  eventId: number | null;
+  eventTitle: string;
   onClose: () => void;
-  onSwap: (alternativeId: string) => void;
-  kicker?: string;
-  headline?: string;
-  verb?: string;
+  onSwapped: () => void;
 }) {
-  const [selectedId, setSelectedId] = useState(alternatives[0].id);
-  const selected = alternatives.find((item) => item.id === selectedId) ?? alternatives[0];
+  const day = useDay();
+  const [options, setOptions] = useState<DiscoveryEvent[]>([]);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const selected = options.find((item) => item.event_id === selectedId) ?? options[0];
+
+  useEffect(() => {
+    if (!visible || eventId == null) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setOptions([]);
+    discoveryApi
+      .alternatives(eventId)
+      .then((rows) => {
+        if (cancelled) return;
+        setOptions(rows);
+        setSelectedId(rows[0]?.event_id ?? null);
+      })
+      .catch((caught) => {
+        if (!cancelled) setError(caught instanceof Error ? caught.message : 'Could not load alternatives');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, eventId]);
+
+  async function swap() {
+    if (eventId == null || selected == null) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await day.swap(eventId, selected.event_id);
+      onSwapped();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'Could not swap this event');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -30,8 +73,8 @@ export function FixConflictSheet({
           <View style={styles.handle} />
           <View style={styles.heading}>
             <View style={styles.headingCopy}>
-              <Text style={styles.kicker}>{kicker}</Text>
-              <Text style={styles.title}>{headline}</Text>
+              <Text style={styles.kicker}>INSTEAD OF {eventTitle.toUpperCase()}</Text>
+              <Text style={styles.title}>{options.length === 1 ? '1 thing you can make.' : `${options.length} things you can make.`}</Text>
               <Text style={styles.sub}>Same gap. A little more breathing room.</Text>
             </View>
             <Pressable onPress={onClose} style={styles.close}>
@@ -39,45 +82,35 @@ export function FixConflictSheet({
             </Pressable>
           </View>
 
-          {alternatives.map((option) => (
-            <OptionCard
-              key={option.id}
-              option={option}
-              selected={option.id === selectedId}
-              onPress={() => setSelectedId(option.id)}
-            />
+          {loading ? <ActivityIndicator color={colors.ink} /> : null}
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {!loading && options.length === 0 && !error ? <Text style={styles.sub}>Nothing else fits this gap.</Text> : null}
+
+          {options.map((option) => (
+            <Pressable
+              key={option.event_id}
+              onPress={() => setSelectedId(option.event_id)}
+              style={[styles.option, option.event_id === selected?.event_id && styles.optionOn, option.feasibility === 'tight' && styles.optionTight]}
+            >
+              <View style={[styles.radio, option.event_id === selected?.event_id && styles.radioOn]} />
+              <View style={styles.optionCopy}>
+                <Text style={styles.optionTitle}>{option.title}</Text>
+                <Text style={styles.optionMeta}>{campusRange(option.start_time, option.end_time)} · {option.location}</Text>
+              </View>
+              <View style={[styles.pill, option.feasibility === 'tight' && styles.pillTight, option.feasibility !== 'fits' && option.feasibility !== 'tight' && styles.pillMuted]}>
+                <Text style={[styles.pillText, option.feasibility === 'tight' && styles.pillTightText, option.feasibility !== 'fits' && option.feasibility !== 'tight' && styles.pillMutedText]}>
+                  {fitLabel(option)}
+                </Text>
+              </View>
+            </Pressable>
           ))}
 
-          <Pressable onPress={() => onSwap(selected.id)} style={styles.swap}>
-            <Text style={styles.swapText}>{verb} {selected.addLabel}</Text>
+          <Pressable onPress={() => void swap()} disabled={busy || selected == null} style={styles.swap}>
+            {busy ? <ActivityIndicator color={colors.white} /> : <Text style={styles.swapText}>Swap in {selected?.title ?? 'an event'}</Text>}
           </Pressable>
-          <Text style={styles.note}>Includes the walk to your 2:00 PM lab.</Text>
         </View>
       </View>
     </Modal>
-  );
-}
-
-function OptionCard({
-  option,
-  selected,
-  onPress,
-}: {
-  option: Alternative;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable onPress={onPress} style={[styles.option, selected && styles.optionOn, option.fit === 'tight' && styles.optionTight]}>
-      <View style={[styles.radio, selected && styles.radioOn]} />
-      <View style={styles.optionCopy}>
-        <Text style={styles.optionTitle}>{option.title}</Text>
-        <Text style={styles.optionMeta}>{option.meta}</Text>
-      </View>
-      <View style={[styles.pill, option.fit === 'tight' && styles.pillTight]}>
-        <Text style={[styles.pillText, option.fit === 'tight' && styles.pillTightText]}>{option.spare}</Text>
-      </View>
-    </Pressable>
   );
 }
 
@@ -98,6 +131,7 @@ const styles = StyleSheet.create({
   kicker: { letterSpacing: 0.8, fontSize: 11, color: colors.muted },
   title: { marginTop: 4, fontSize: 26, color: colors.ink, fontFamily: 'Georgia' },
   sub: { marginTop: 4, color: colors.muted },
+  error: { color: colors.danger, marginBottom: 8 },
   close: {
     width: 36,
     height: 36,
@@ -128,8 +162,10 @@ const styles = StyleSheet.create({
   optionMeta: { marginTop: 2, color: colors.muted, fontSize: 13 },
   pill: { backgroundColor: colors.greenBg, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 4 },
   pillTight: { backgroundColor: colors.yellowBg },
+  pillMuted: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line },
   pillText: { color: colors.green, fontSize: 12 },
   pillTightText: { color: colors.yellowInk },
+  pillMutedText: { color: colors.muted },
   swap: {
     marginTop: 8,
     backgroundColor: colors.orange,
@@ -140,5 +176,4 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   swapText: { color: colors.white, fontSize: 16 },
-  note: { marginTop: 8, textAlign: 'center', color: colors.muted, fontSize: 13 },
 });

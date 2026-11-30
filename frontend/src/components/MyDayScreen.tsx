@@ -1,36 +1,28 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { alternatives, events, seededDay, type DayBlock } from '../data';
+import type { ScheduleItem, TravelLeg } from '../api';
+import { useDay } from '../day';
 import { colors } from '../theme';
+import { campusClock, campusRange, campusWeekday } from '../time';
 import { FixConflictSheet } from './FixConflictSheet';
 
-const walkAfter: Record<string, { label: string; good: boolean }> = {
-  intro: { label: '6 min walk · fits', good: true },
-  lunch: { label: '14 min walk · 6 min short', good: false },
-  panel: { label: '4 min walk · no time to spare', good: false },
-};
+const steps = [
+  'Tap a building and add the first event you want to join.',
+  'The map colors in to show what else fits around it.',
+  'If two events are too close to walk between, Fix it offers a swap.',
+];
 
-const resolvedWalks: Record<string, { label: string; good: boolean }> = {
-  intro: { label: '6 min walk · fits', good: true },
-  lunch: { label: '6 min walk · fits', good: true },
-  panel: { label: '4 min walk · fits', good: true },
-};
+export function MyDayScreen({ onBrowse }: { onBrowse: () => void }) {
+  const day = useDay();
+  const [fixingId, setFixingId] = useState<number | null>(null);
+  const [settled, setSettled] = useState(false);
+  const conflicts = day.schedule.filter(isConflict);
+  const fixing = day.schedule.find((item) => item.source === 'daymap' && item.id === fixingId) ?? null;
 
-const seededStart: Record<string, number> = {
-  intro: 10.5,
-  lunch: 12,
-  panel: 13.35,
-  lab: 14,
-};
-
-export function MyDayScreen({ addedIds }: { addedIds: string[] }) {
-  const [fixing, setFixing] = useState(false);
-  const [replacementId, setReplacementId] = useState<string | null>(null);
-  const day = seededDay.map((block) => swappedBlock(block, replacementId));
-  const walks = replacementId ? resolvedWalks : walkAfter;
-  const timeline = [...day.map((block) => ({ block, added: false, start: seededStart[block.id] ?? 0 })), ...addedRows(addedIds, day)]
-    .sort((a, b) => a.start - b.start);
+  useEffect(() => {
+    if (conflicts.length > 0) setSettled(false);
+  }, [conflicts.length]);
 
   return (
     <View style={styles.screen}>
@@ -40,102 +32,158 @@ export function MyDayScreen({ addedIds }: { addedIds: string[] }) {
           <Text style={styles.wordmark}>DAY MAP</Text>
         </View>
         <View style={styles.subhead}>
-          <Text style={styles.date}>Today · Tuesday</Text>
+          <Text style={styles.date}>Today · {campusWeekday()}</Text>
           <View style={styles.countPill}>
-            <Text style={styles.countText}>{timeline.length} events</Text>
+            <Text style={styles.countText}>
+              {day.schedule.length} {day.schedule.length === 1 ? 'event' : 'events'}
+            </Text>
           </View>
         </View>
 
-        {timeline.map(({ block, added }) => (
-          <View key={block.id}>
-            <DayCard block={block} added={added} />
-            {walks[block.id] ? (
-              <Text style={[styles.walk, walks[block.id].good ? styles.walkGood : styles.walkBad]}>
-                {walks[block.id].label}
-              </Text>
-            ) : null}
-          </View>
-        ))}
+        {day.schedule.length === 0 ? (
+          <>
+            <View style={styles.empty}>
+              <Text style={styles.emptyTitle}>Nothing on your day yet</Text>
+              <Text style={styles.emptyBody}>Add an event from the map and Day Map will check the walk from there.</Text>
+              <Pressable onPress={onBrowse} style={styles.browse}>
+                <Text style={styles.browseText}>Browse the map</Text>
+              </Pressable>
+            </View>
+            <Text style={styles.section}>HOW IT WORKS</Text>
+            {steps.map((step, index) => (
+              <View key={step} style={styles.step}>
+                <Text style={styles.stepIndex}>{index + 1}</Text>
+                <Text style={styles.stepText}>{step}</Text>
+              </View>
+            ))}
+          </>
+        ) : (
+          day.schedule.map((item, index) => (
+            <View key={`${item.source}-${item.id}`}>
+              {index > 0 ? <WalkLine leg={item.travel_from_previous} /> : null}
+              <DayCard
+                item={item}
+                previous={index > 0 ? day.schedule[index - 1] : null}
+                onRemove={item.source === 'daymap' ? () => void day.remove(item.id) : undefined}
+              />
+            </View>
+          ))
+        )}
+
+        {day.schedule.length === 1 ? (
+          <>
+            <Pressable onPress={onBrowse} style={styles.slot}>
+              <Text style={styles.slotText}>+  Add another event</Text>
+            </Pressable>
+            <Text style={styles.note}>Once there are two, we'll show the walk between them here.</Text>
+          </>
+        ) : null}
       </ScrollView>
 
-      {replacementId ? (
+      {conflicts.length > 0 ? (
+        <View style={styles.banner}>
+          <Text style={styles.bannerText}>{conflictSummary(conflicts)}</Text>
+          {conflicts.some((item) => item.source === 'daymap') ? (
+            <Pressable
+              style={styles.fix}
+              onPress={() => setFixingId(conflicts.find((item) => item.source === 'daymap')?.id ?? null)}
+            >
+              <Text style={styles.fixText}>Fix it →</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : settled ? (
         <View style={styles.resolved}>
           <Text style={styles.resolvedText}>✓  Everything in your day fits.</Text>
         </View>
-      ) : (
-        <View style={styles.banner}>
-          <Text style={styles.bannerText}>!  One conflict in your day</Text>
-          <Pressable style={styles.fix} onPress={() => setFixing(true)}>
-            <Text style={styles.fixText}>Fix it →</Text>
-          </Pressable>
-        </View>
-      )}
+      ) : null}
+
       <FixConflictSheet
-        visible={fixing}
-        onClose={() => setFixing(false)}
-        onSwap={(alternativeId) => {
-          setReplacementId(alternativeId);
-          setFixing(false);
+        visible={fixing != null}
+        eventId={fixing?.id ?? null}
+        eventTitle={fixing?.title ?? ''}
+        onClose={() => setFixingId(null)}
+        onSwapped={() => {
+          setFixingId(null);
+          setSettled(true);
         }}
       />
     </View>
   );
 }
 
-function addedRows(ids: string[], day: DayBlock[]) {
-  const titles = new Set(day.map((block) => block.title));
-  return ids.flatMap((id) => {
-    const event = events.find((item) => item.id === id);
-    if (event) {
-      if (titles.has(event.title)) return [];
-      const time = event.when.split(' · ').pop() ?? event.when;
-      return [{ block: { id: event.id, time, title: event.title, place: event.place }, added: true, start: event.startHour }];
-    }
-    const alternative = alternatives.find((item) => item.id === id);
-    if (!alternative || titles.has(alternative.title)) return [];
-    const [time, place] = alternative.meta.split(' · ');
-    const startLabel = time.split('–')[0];
-    return [{
-      block: { id: alternative.id, time: `${time} PM`, title: alternative.title, place },
-      added: true,
-      start: clockToHour(startLabel),
-    }];
-  });
+function isConflict(item: ScheduleItem) {
+  const spare = item.travel_from_previous?.spare_minutes;
+  const warned = item.conflicts.warnings.some((warning) => warning.type === 'time_overlap' || warning.type === 'travel');
+  return warned || (spare != null && spare < 0);
 }
 
-function clockToHour(clock: string) {
-  const [hour, minute] = clock.split(':').map(Number);
-  return hour + (minute || 0) / 60 + (hour < 8 ? 12 : 0);
+function conflictSummary(conflicts: ScheduleItem[]) {
+  const late = conflicts.find((item) => (item.travel_from_previous?.spare_minutes ?? 0) < 0);
+  const count = `${conflicts.length} conflict${conflicts.length === 1 ? '' : 's'} on your day`;
+  if (!late || late.travel_from_previous?.spare_minutes == null) return count;
+  const minutes = Math.abs(Math.round(late.travel_from_previous.spare_minutes));
+  return `${count} · You'd be ${minutes} min late to ${late.title}`;
 }
 
-function swappedBlock(block: DayBlock, replacementId: string | null): DayBlock {
-  if (block.id !== 'panel' || !replacementId) return block;
-  const alternative = alternatives.find((item) => item.id === replacementId);
-  if (!alternative) return block;
-  const [time, place] = alternative.meta.split(' · ');
-  return {
-    ...block,
-    title: alternative.title,
-    time: `${time} PM`,
-    place,
-    conflict: false,
-    conflictNote: undefined,
-  };
+function WalkLine({ leg }: { leg: TravelLeg | null }) {
+  const label = walkLabel(leg);
+  return (
+    <Text style={[styles.walk, label.tone === 'good' && styles.walkGood, label.tone === 'bad' && styles.walkBad, label.tone === 'unknown' && styles.walkUnknown]}>
+      {label.text}
+    </Text>
+  );
 }
 
-function DayCard({ block, added }: { block: DayBlock; added?: boolean }) {
+function walkLabel(leg: TravelLeg | null) {
+  if (!leg || leg.minutes == null) return { text: 'walk time unknown', tone: 'unknown' as const };
+  if (leg.spare_minutes != null && leg.spare_minutes < 0) {
+    return {
+      text: `${leg.minutes} min walk · ${Math.abs(Math.round(leg.spare_minutes))} min short`,
+      tone: 'bad' as const,
+    };
+  }
+  if (leg.spare_minutes != null && leg.spare_minutes < 2) {
+    return { text: `${leg.minutes} min walk · tight`, tone: 'tight' as const };
+  }
+  return { text: `${leg.minutes} min walk · fits`, tone: 'good' as const };
+}
+
+function DayCard({
+  item,
+  previous,
+  onRemove,
+}: {
+  item: ScheduleItem;
+  previous: ScheduleItem | null;
+  onRemove?: () => void;
+}) {
+  const overlap = item.conflicts.warnings.find((warning) => warning.type === 'time_overlap');
+  const spare = item.travel_from_previous?.spare_minutes;
+  const late = spare != null && spare < 0 && item.travel_from_previous?.minutes != null && previous;
+  const arrive = late
+    ? campusClock(new Date(new Date(previous.end_time).getTime() + item.travel_from_previous!.minutes! * 60000).toISOString())
+    : null;
+
   return (
     <View style={styles.row}>
       <View style={styles.rail}>
-        <View style={[styles.dot, block.conflict && styles.dotConflict]} />
+        <View style={[styles.dot, (late || overlap) && styles.dotConflict]} />
       </View>
-      <View style={[styles.card, block.conflict && styles.cardConflict]}>
-        <Text style={styles.time}>{block.time}</Text>
-        <Text style={[styles.cardTitle, block.conflict && styles.cardTitleConflict]}>{block.title}</Text>
-        <Text style={styles.place}>{block.place}</Text>
-        {block.fromCalendar ? <Text style={styles.calendar}>▦  from Google Calendar</Text> : null}
-        {added ? <Text style={styles.addedNote}>Added from the map</Text> : null}
-        {block.conflictNote ? <Text style={styles.conflictNote}>{block.conflictNote}</Text> : null}
+      <View style={[styles.card, (late || overlap) && styles.cardConflict]}>
+        <Text style={styles.time}>{campusRange(item.start_time, item.end_time)}</Text>
+        <Text style={[styles.cardTitle, (late || overlap) && styles.cardTitleConflict]}>{item.title}</Text>
+        {item.location ? <Text style={styles.place}>{item.location}</Text> : null}
+        {item.source === 'google' ? <Text style={styles.calendar}>▦  from Google Calendar</Text> : null}
+        {overlap?.with && overlap.minutes != null ? (
+          <Text style={styles.conflictNote}>Overlaps {overlap.with} by {Math.round(overlap.minutes)} min</Text>
+        ) : null}
+        {arrive ? <Text style={styles.conflictNote}>Won't make it — you'd arrive at {arrive}</Text> : null}
+        {onRemove ? (
+          <Pressable onPress={onRemove}>
+            <Text style={styles.remove}>Remove</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -151,30 +199,35 @@ const styles = StyleSheet.create({
   date: { color: colors.ink, fontSize: 15 },
   countPill: { borderWidth: 1, borderColor: colors.line, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: colors.white },
   countText: { color: colors.muted, fontSize: 13 },
+  empty: { borderWidth: 1.5, borderColor: colors.ink, borderRadius: 16, backgroundColor: colors.white, padding: 16 },
+  emptyTitle: { fontSize: 22, color: colors.ink, fontFamily: 'Georgia' },
+  emptyBody: { marginTop: 6, color: colors.muted, lineHeight: 20 },
+  browse: { marginTop: 14, backgroundColor: colors.orange, borderRadius: 14, borderWidth: 1.5, borderColor: colors.ink, paddingVertical: 12, alignItems: 'center' },
+  browseText: { color: colors.white, fontSize: 16 },
+  section: { marginTop: 22, marginBottom: 8, letterSpacing: 0.6, fontSize: 12, color: colors.muted },
+  step: { flexDirection: 'row', gap: 10, marginBottom: 10 },
+  stepIndex: { width: 22, color: colors.ink, fontSize: 16 },
+  stepText: { flex: 1, color: colors.ink, lineHeight: 20 },
+  slot: { marginTop: 8, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.ink, borderRadius: 14, paddingVertical: 14, alignItems: 'center' },
+  slotText: { color: colors.ink, fontSize: 16 },
+  note: { marginTop: 8, color: colors.muted, fontSize: 13 },
   row: { flexDirection: 'row', gap: 10 },
   rail: { width: 16, alignItems: 'center', paddingTop: 16 },
   dot: { width: 10, height: 10, borderRadius: 5, borderWidth: 1.5, borderColor: colors.ink, backgroundColor: colors.bg },
   dotConflict: { backgroundColor: colors.orange, borderColor: colors.orange },
-  card: {
-    flex: 1,
-    borderWidth: 1.5,
-    borderColor: colors.ink,
-    borderRadius: 14,
-    backgroundColor: colors.white,
-    padding: 12,
-    marginBottom: 4,
-  },
+  card: { flex: 1, borderWidth: 1.5, borderColor: colors.ink, borderRadius: 14, backgroundColor: colors.white, padding: 12, marginBottom: 4 },
   cardConflict: { backgroundColor: colors.cardMuted, borderColor: colors.line },
   time: { color: colors.muted, fontSize: 13 },
   cardTitle: { marginTop: 2, fontSize: 18, color: colors.ink, fontFamily: 'Georgia' },
   cardTitleConflict: { color: colors.muted },
   place: { marginTop: 2, color: colors.muted },
   calendar: { marginTop: 8, color: colors.muted, fontSize: 13 },
-  addedNote: { marginTop: 8, color: colors.green, fontSize: 13 },
   conflictNote: { marginTop: 8, color: colors.danger, fontSize: 14 },
+  remove: { marginTop: 8, color: colors.ink, textDecorationLine: 'underline' },
   walk: { marginLeft: 26, marginBottom: 8, fontSize: 14, fontStyle: 'italic' },
   walkGood: { color: colors.green },
-  walkBad: { color: colors.danger },
+  walkBad: { color: colors.danger, textDecorationLine: 'underline', textDecorationStyle: 'dashed' },
+  walkUnknown: { color: colors.muted },
   banner: {
     marginHorizontal: 20,
     marginBottom: 8,
@@ -190,13 +243,6 @@ const styles = StyleSheet.create({
   bannerText: { color: colors.ink, flex: 1 },
   fix: { backgroundColor: colors.black, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 8 },
   fixText: { color: colors.white },
-  resolved: {
-    alignSelf: 'center',
-    marginBottom: 10,
-    backgroundColor: colors.greenBg,
-    borderRadius: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
+  resolved: { alignSelf: 'center', marginBottom: 10, backgroundColor: colors.greenBg, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 8 },
   resolvedText: { color: colors.green },
 });

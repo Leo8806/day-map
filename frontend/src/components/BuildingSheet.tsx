@@ -65,7 +65,6 @@ export function BuildingSheet({
             <View style={styles.headingCopy}>
               <Text style={styles.kicker}>{building?.name.toUpperCase()}</Text>
               <Text style={styles.count}>{countLabel}</Text>
-              <Text style={styles.walk}>{building?.walk}</Text>
             </View>
             <Pressable onPress={onClose} style={styles.close}>
               <Text style={styles.closeMark}>×</Text>

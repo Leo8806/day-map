@@ -43,6 +43,10 @@ export function endOfCampusDayStamp(now = new Date()) {
   return campusStamp(new Date(now.getTime() + (24 * 3600 - 1 - secondsIntoDay) * 1000));
 }
 
+export function campusWeekday(date = new Date()) {
+  return new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'long' }).format(date);
+}
+
 /** "12:30 PM" in Philadelphia. */
 export function campusClock(iso: string) {
   const part = campusParts(new Date(iso));

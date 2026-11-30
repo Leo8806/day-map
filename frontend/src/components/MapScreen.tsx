@@ -93,7 +93,7 @@ export function MapScreen() {
   return (
     <SafeAreaView style={styles.screen}>
       {tab === 'day' ? (
-        <MyDayScreen addedIds={[]} />
+        <MyDayScreen onBrowse={() => setTab('map')} />
       ) : tab === 'profile' ? (
         <ProfileScreen />
       ) : searching ? (
