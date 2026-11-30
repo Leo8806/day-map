@@ -109,6 +109,10 @@ def google_eta(origin: str, destination: str, mode: str) -> int | None:
         return None
 
 
+# Successful walks only. A failed lookup stays uncached so the next try can succeed.
+TRAVEL_CACHE: dict[tuple[int, int, str], dict] = {}
+
+
 def travel(db: Session, first: dict, second: dict, mode: str) -> dict:
     a = find_building(db, first["location"]) if first["location"] else None
     b = find_building(db, second["location"]) if second["location"] else None
@@ -116,6 +120,10 @@ def travel(db: Session, first: dict, second: dict, mode: str) -> dict:
         return {"minutes": None, "status": "unknown_location"}
     if a.id == b.id:
         return {"minutes": 0, "status": "ok", "provider": "same_building"}
+    key = (a.id, b.id, mode)
+    cached = TRAVEL_CACHE.get(key)
+    if cached is not None:
+        return dict(cached)
     provider = os.getenv("DAYMAP_ROUTING_PROVIDER", "valhalla").lower()
     if provider == "google":
         mins = google_eta(f"{a.latitude},{a.longitude}", f"{b.latitude},{b.longitude}", mode)
@@ -123,7 +131,24 @@ def travel(db: Session, first: dict, second: dict, mode: str) -> dict:
         mins = valhalla_eta(a, b, mode)
     else:
         return {"minutes": None, "status": "invalid_routing_provider"}
-    return {"minutes": mins, "status": "ok" if mins is not None else "route_unavailable", "provider": provider}
+    result = {"minutes": mins, "status": "ok" if mins is not None else "route_unavailable", "provider": provider}
+    if mins is not None:
+        TRAVEL_CACHE[key] = result
+    return dict(result)
+
+
+def travel_from_previous(db: Session, user_id: int, previous: dict, current: dict) -> dict:
+    preference = pref(db, user_id)
+    route = travel(db, previous, current, preference.mode)
+    available = (current["start_time"] - previous["end_time"]).total_seconds() / 60
+    minutes = route["minutes"]
+    spare = None if minutes is None else round(available - minutes - preference.buffer_minutes, 1)
+    return {
+        "minutes": minutes,
+        "status": route["status"],
+        "available_minutes": round(available, 1),
+        "spare_minutes": spare,
+    }
 
 
 def event_data(e: Event) -> dict:
@@ -194,8 +219,16 @@ def approved_event(db: Session, event_id: int) -> Event:
 @router.get("/schedule")
 def get_schedule(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     items = commitments(db, user.id)
-    return [{**{**item, "start_time": iso(item["start_time"]), "end_time": iso(item["end_time"])},
-             "conflicts": conflict_report(db, user.id, item, [x for x in items if x is not item])} for item in items]
+    rendered = []
+    for index, item in enumerate(items):
+        rendered.append({
+            **item,
+            "start_time": iso(item["start_time"]),
+            "end_time": iso(item["end_time"]),
+            "conflicts": conflict_report(db, user.id, item, [x for x in items if x is not item]),
+            "travel_from_previous": None if index == 0 else travel_from_previous(db, user.id, items[index - 1], item),
+        })
+    return rendered
 
 
 @router.post("/schedule/check-conflict")

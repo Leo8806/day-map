@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from auth import get_current_user
 from database import get_db
 from models import Event, User, SavedEvent, ScheduledEvent
-from routers.planning import commitments, conflict_report, event_data, pref, travel, iso
+from routers.planning import commitments, conflict_report, event_data, find_building, pref, travel, iso
 
 router = APIRouter(prefix="/discovery", tags=["discovery"])
 
@@ -22,7 +22,7 @@ def aware_utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc).replace(tzinfo=None)
 
 
-def serialize(event: Event, report: dict, interest: bool = False) -> dict:
+def serialize(event: Event, report: dict, interest: bool = False, building: str | None = None) -> dict:
     if report["warnings"]:
         state = "wont_make_it"
     elif report["unverified_routes"]:
@@ -33,8 +33,10 @@ def serialize(event: Event, report: dict, interest: bool = False) -> dict:
         state = "tight" if spare is not None and spare <= 5 else "fits"
     return {"event_id": event.id, "title": event.title, "description": event.description,
             "category": event.category, "location": event.location,
+            "building": building,
             "start_time": iso(event.start_time), "end_time": iso(event.end_time),
-            "feasibility": state, "conflicts": report, "matches_interests": interest}
+            "feasibility": state, "spare_minutes": report.get("minimum_spare_minutes"),
+            "conflicts": report, "matches_interests": interest}
 
 
 def evaluate(db: Session, user: User, event: Event, existing: list[dict]) -> dict:
@@ -69,7 +71,8 @@ def rank(events: list[Event], user: User, db: Session, existing: list[dict],
     for event in events:
         report = evaluate(db, user, event, existing)
         matches = event.category.casefold() in interests
-        item = serialize(event, report, matches)
+        matched = find_building(db, event.location)
+        item = serialize(event, report, matches, matched.name if matched else None)
         if not include_unreachable and item["feasibility"] not in ("fits", "tight"):
             continue
         rows.append(item)
@@ -135,8 +138,10 @@ def feasibility(event_id: int, user: User = Depends(get_current_user), db: Sessi
     event = db.get(Event, event_id)
     if not event or event.status != "approved":
         raise HTTPException(404, "Event not found")
-    return serialize(event, evaluate(db, user, event, commitments(db, user.id)),
-                     event.category.casefold() in interests_of(user))
+    report = evaluate(db, user, event, commitments(db, user.id))
+    matched = find_building(db, event.location)
+    return serialize(event, report, event.category.casefold() in interests_of(user),
+                     matched.name if matched else None)
 
 
 @router.get("/reminders")
