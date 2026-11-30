@@ -1,7 +1,6 @@
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Depends, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -24,6 +23,7 @@ from auth import (
     get_current_user,
     get_current_admin,
 )
+from services.demo_events import CAMPUS_TZ, upsert_seed_events
 from services.scheduler import start_scheduler, stop_scheduler
 
 from pwdlib import PasswordHash
@@ -39,7 +39,6 @@ password_hash = PasswordHash.recommended()
 
 DEMO_EMAIL = "demo@daymap.app"
 DEMO_PASSWORD = "daymap-demo"
-CAMPUS_TZ = ZoneInfo("America/New_York")
 
 
 def to_utc_naive(dt: datetime) -> datetime:
@@ -47,7 +46,7 @@ def to_utc_naive(dt: datetime) -> datetime:
 
 
 def seed_demo_data() -> None:
-    """Create a demo student and today's sample events when the database is empty."""
+    """Create a demo student and keep the sample events on today's clock."""
     db = SessionLocal()
     try:
         user = db.query(User).filter(User.email == DEMO_EMAIL).first()
@@ -63,39 +62,7 @@ def seed_demo_data() -> None:
             db.commit()
             db.refresh(user)
 
-        if db.query(Event).count() > 0:
-            return
-
-        # Sample times are Philadelphia wall-clock times; the database stores naive UTC.
-        today = datetime.now(CAMPUS_TZ).replace(second=0, microsecond=0)
-
-        def at(hour: int, minute: int) -> datetime:
-            return to_utc_naive(today.replace(hour=hour, minute=minute))
-
-        samples = [
-            ("Biotech coffee chat", "Meet students and researchers in biotech.", "Houston Hall · 2nd floor", at(12, 30), at(13, 15), "Career"),
-            ("Grad info session", "Hear from current students about programs and labs.", "Houston Hall · 2nd floor", at(13, 5), at(13, 50), "Academic"),
-            ("Econ open house", "An open house for economics students.", "Houston Hall · 1st floor", at(13, 40), at(14, 30), "Social"),
-            ("Research drop-in", "Drop in to talk with lab groups.", "Huntsman · 2nd floor", at(12, 30), at(13, 0), "Research"),
-            ("Bioeng lab tour", "A short tour of the bioengineering lab.", "Towne · 2nd floor", at(13, 20), at(13, 50), "Research"),
-            ("Student reading group", "A reading group in the library.", "Van Pelt · 1st floor", at(13, 30), at(14, 30), "Academic"),
-            ("Biotech panel", "A panel that runs into the 2:00 lab.", "Levine", at(13, 20), at(14, 0), "Research"),
-        ]
-        for title, description, location, start, end, category in samples:
-            db.add(
-                Event(
-                    title=title,
-                    description=description,
-                    location=location,
-                    start_time=start,
-                    end_time=end,
-                    category=category,
-                    created_by=user.id,
-                    status="approved",
-                    source="seed",
-                )
-            )
-        db.commit()
+        upsert_seed_events(db, user, datetime.now(CAMPUS_TZ))
     finally:
         db.close()
 

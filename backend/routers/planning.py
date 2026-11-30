@@ -2,6 +2,7 @@
 import os
 import json
 import math
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -32,21 +33,30 @@ def pref(db: Session, user_id: int) -> TravelPreference:
     return db.get(TravelPreference, user_id) or TravelPreference(user_id=user_id, mode="walking", buffer_minutes=5)
 
 
+# Short names used on calendars, matched on word boundaries, longest first.
+# One- and two-letter aliases are intentionally absent.
+BUILDING_ALIASES = (
+    ("jon m. huntsman hall", "Huntsman Hall"),
+    ("jon m huntsman hall", "Huntsman Hall"),
+    ("krishna p. singh center", "Singh Center for Nanotechnology"),
+    ("david rittenhouse lab", "David Rittenhouse Laboratory"),
+    ("singh center", "Singh Center for Nanotechnology"),
+    ("van pelt", "Van Pelt Library"),
+    ("huntsman", "Huntsman Hall"),
+    ("houston", "Houston Hall"),
+    ("levine", "Levine Hall"),
+    ("towne", "Towne Building"),
+    ("jmhh", "Huntsman Hall"),
+    ("drl", "David Rittenhouse Laboratory"),
+)
+
+
 def find_building(db: Session, location: str) -> Building | None:
     # Match a building name against a structured location, e.g. "Houston Hall · 2nd floor".
     # Prefer longest names so that "Hall" does not shadow "Houston Hall".
     text = location.casefold()
-    # Common event-calendar variants for the seeded Penn buildings.
-    aliases = {
-        "jon m. huntsman hall": "Huntsman Hall",
-        "jon m huntsman hall": "Huntsman Hall",
-        "drl": "David Rittenhouse Laboratory",
-        "david rittenhouse lab": "David Rittenhouse Laboratory",
-        "singh center": "Singh Center for Nanotechnology",
-        "krishna p. singh center": "Singh Center for Nanotechnology",
-    }
-    for alias, canonical in aliases.items():
-        if alias in text:
+    for alias, canonical in sorted(BUILDING_ALIASES, key=lambda item: len(item[0]), reverse=True):
+        if re.search(r"\b" + re.escape(alias) + r"\b", text):
             match = db.scalar(select(Building).where(Building.name == canonical))
             if match:
                 return match
