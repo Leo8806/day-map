@@ -15,7 +15,7 @@ WebBrowser.maybeCompleteAuthSession();
 export default function App() {
   return (
     <AuthProvider>
-      <StatusBar style="dark" backgroundColor={colors.bg} />
+      <StatusBar style="dark" />
       <Root />
     </AuthProvider>
   );
