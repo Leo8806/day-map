@@ -233,7 +233,8 @@ def create_event(
         end_time=to_utc_naive(event_data.end_time),
         category=event_data.category,
         created_by=current_user.id,
-        status="pending",
+        # Admins are the moderators, so their own events skip the approval queue.
+        status="approved" if current_user.is_admin else "pending",
     )
 
     db.add(event)
@@ -436,6 +437,26 @@ def save_event(
     db.commit()
 
     return {"message": "Event saved successfully"}
+
+
+# --------------------------------------------------
+# Get My Submitted Events
+# --------------------------------------------------
+
+@app.get(
+    "/users/me/events",
+    response_model=list[EventResponse],
+)
+def get_my_events(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Events this user submitted, in every status, so organizers can see what is still pending."""
+    return db.scalars(
+        select(Event)
+        .where(Event.created_by == current_user.id)
+        .order_by(Event.start_time.desc())
+    ).all()
 
 
 # --------------------------------------------------

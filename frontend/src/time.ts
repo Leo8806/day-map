@@ -107,3 +107,53 @@ export function ago(iso: string) {
   if (minutes < 24 * 60) return `${Math.round(minutes / 60)} hr ago`;
   return new Date(iso).toDateString();
 }
+
+export type CampusDate = { year: number; month: number; day: number };
+
+/** Today and the following days as Philadelphia calendar dates. */
+export function upcomingCampusDates(count: number, now = new Date()): CampusDate[] {
+  return Array.from({ length: count }, (_, index) => {
+    const part = campusParts(new Date(now.getTime() + index * 24 * 3600 * 1000));
+    return { year: +part.year, month: +part.month, day: +part.day };
+  });
+}
+
+/** "Today", "Tomorrow", or "Thu 3". */
+export function campusDateLabel(date: CampusDate, index: number) {
+  if (index === 0) return 'Today';
+  if (index === 1) return 'Tomorrow';
+  const weekday = new Date(Date.UTC(date.year, date.month - 1, date.day, 12)).getUTCDay();
+  return `${DAYS[weekday]} ${date.day}`;
+}
+
+/**
+ * Read a typed time such as "2:30 PM", "2pm", "14:30" or "1430".
+ * Returns minutes after midnight, or null if it is not a time.
+ */
+export function parseClock(text: string): number | null {
+  const match = text.trim().toLowerCase().replace(/\s+/g, '').match(/^(\d{1,2})(?::?(\d{2}))?(am|pm|a|p)?$/);
+  if (!match) return null;
+  let hour = +match[1];
+  const minute = match[2] ? +match[2] : 0;
+  const period = match[3]?.[0];
+  if (minute > 59) return null;
+  if (period) {
+    if (hour < 1 || hour > 12) return null;
+    hour = (hour % 12) + (period === 'p' ? 12 : 0);
+  } else if (hour > 23) {
+    return null;
+  }
+  return hour * 60 + minute;
+}
+
+/** ISO timestamp for a Philadelphia wall-clock time, with the right EST/EDT offset. */
+export function campusWallClockStamp(date: CampusDate, minutesAfterMidnight: number) {
+  const wallAsUtc = Date.UTC(date.year, date.month - 1, date.day, 0, minutesAfterMidnight);
+  // Philadelphia is 4 or 5 hours behind UTC; measure the offset at that moment and correct once.
+  const offsetAt = (instant: number) => {
+    const part = campusParts(new Date(instant));
+    return Date.UTC(+part.year, +part.month - 1, +part.day, +part.hour, +part.minute) - instant;
+  };
+  const guess = wallAsUtc - offsetAt(wallAsUtc);
+  return campusStamp(new Date(wallAsUtc - offsetAt(guess)));
+}

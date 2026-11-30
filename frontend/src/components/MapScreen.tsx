@@ -14,6 +14,7 @@ import type { DiscoveryEvent } from '../api';
 import { colors } from '../theme';
 import { campusClock, campusHour } from '../time';
 import { BuildingSheet } from './BuildingSheet';
+import { CreateEventScreen } from './CreateEventScreen';
 import { EventDetail } from './EventDetail';
 import { FiltersSheet } from './FiltersSheet';
 import { MyDayScreen } from './MyDayScreen';
@@ -54,6 +55,7 @@ export function MapScreen() {
   const [eventId, setEventId] = useState<string | null>(null);
   const [tab, setTab] = useState<'map' | 'day' | 'profile'>('map');
   const [searching, setSearching] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [toast, setToast] = useState(false);
   const day = useDay();
 
@@ -92,10 +94,18 @@ export function MapScreen() {
 
   return (
     <SafeAreaView style={styles.screen}>
-      {tab === 'day' ? (
+      {creating ? (
+        <CreateEventScreen
+          onClose={() => setCreating(false)}
+          onViewMap={() => {
+            setCreating(false);
+            setTab('map');
+          }}
+        />
+      ) : tab === 'day' ? (
         <MyDayScreen onBrowse={() => setTab('map')} />
       ) : tab === 'profile' ? (
-        <ProfileScreen />
+        <ProfileScreen onCreateEvent={() => setCreating(true)} />
       ) : searching ? (
         <SearchScreen
           onCancel={() => setSearching(false)}
@@ -122,6 +132,13 @@ export function MapScreen() {
             <Text style={styles.title}>Map</Text>
             <Pressable onPress={() => setSearching(true)} style={styles.search}>
               <Text style={styles.searchMark}>⌕</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setCreating(true)}
+              style={styles.search}
+              accessibilityLabel="Create an event"
+            >
+              <Text style={styles.searchMark}>＋</Text>
             </Pressable>
           </View>
           <Text style={styles.wordmark}>DAY MAP</Text>
@@ -258,7 +275,13 @@ export function MapScreen() {
       )}
 
       <View style={styles.tabs}>
-        <Pressable style={styles.tab} onPress={() => setTab('map')}>
+        <Pressable
+          style={styles.tab}
+          onPress={() => {
+            setCreating(false);
+            setTab('map');
+          }}
+        >
           <Text style={[styles.tabIcon, tab !== 'map' && styles.tabIdleIcon]}>▣</Text>
           <Text style={[styles.tabLabel, tab !== 'map' && styles.tabIdle]}>Map</Text>
           {tab === 'map' ? <View style={styles.tabMark} /> : null}
@@ -266,6 +289,7 @@ export function MapScreen() {
         <Pressable
           style={styles.tab}
           onPress={() => {
+            setCreating(false);
             setEventId(null);
             setSelectedId(null);
             setSearching(false);
@@ -286,6 +310,7 @@ export function MapScreen() {
         <Pressable
           style={styles.tab}
           onPress={() => {
+            setCreating(false);
             setEventId(null);
             setSelectedId(null);
             setSearching(false);
@@ -298,7 +323,7 @@ export function MapScreen() {
         </Pressable>
       </View>
       <BuildingSheet
-        building={eventId || searching || tab !== 'map' || filtersOpen ? null : selectedBuilding}
+        building={creating || eventId || searching || tab !== 'map' || filtersOpen ? null : selectedBuilding}
         onClose={() => setSelectedId(null)}
         onOpenEvent={setEventId}
         onAdded={() => {

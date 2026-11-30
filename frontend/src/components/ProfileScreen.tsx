@@ -5,10 +5,11 @@ import { useAuth } from '../auth';
 import { useCalendar } from '../calendar';
 import { colors } from '../theme';
 import { ago, timeRange } from '../time';
+import { EventSubmissions } from './EventSubmissions';
 
 const UPCOMING_LIMIT = 8;
 
-export function ProfileScreen() {
+export function ProfileScreen({ onCreateEvent }: { onCreateEvent: () => void }) {
   const { user, signOut } = useAuth();
   const calendar = useCalendar();
   const { status, busy } = calendar;
@@ -120,6 +121,8 @@ export function ProfileScreen() {
           )}
         </>
       ) : null}
+
+      <EventSubmissions onCreateEvent={onCreateEvent} />
 
       <Pressable onPress={signOut} style={styles.signOut}>
         <Text style={styles.signOutText}>Sign out</Text>

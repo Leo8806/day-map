@@ -216,3 +216,34 @@ export const scheduleApi = {
     }),
   remove: (eventId: number) => api<{ message: string }>(`/schedule/events/${eventId}`, { method: 'DELETE' }),
 };
+
+// --------------------------------------------------
+// Event submissions and moderation
+// --------------------------------------------------
+
+export type EventStatus = 'pending' | 'approved' | 'rejected';
+
+export type SubmittedEvent = {
+  id: number;
+  title: string;
+  description: string;
+  location: string;
+  start_time: string;
+  end_time: string;
+  category: string;
+  created_by: number;
+  status: EventStatus;
+};
+
+export type NewEvent = Pick<SubmittedEvent, 'title' | 'description' | 'location' | 'category' | 'start_time' | 'end_time'>;
+
+export type CampusBuilding = { id: number; name: string; address: string };
+
+export const eventsApi = {
+  create: (event: NewEvent) => api<SubmittedEvent>('/events', { method: 'POST', body: event }),
+  mine: () => api<SubmittedEvent[]>('/users/me/events'),
+  pending: () => api<SubmittedEvent[]>('/admin/events/pending'),
+  approve: (id: number) => api<SubmittedEvent>(`/admin/events/${id}/approve`, { method: 'PATCH' }),
+  reject: (id: number) => api<SubmittedEvent>(`/admin/events/${id}/reject`, { method: 'PATCH' }),
+  buildings: () => api<CampusBuilding[]>('/buildings', { auth: false }),
+};
