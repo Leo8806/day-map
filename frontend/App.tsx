@@ -4,6 +4,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { AuthProvider, useAuth } from './src/auth';
 import { CalendarProvider } from './src/calendar';
+import { DayProvider } from './src/day';
 import { AuthScreen } from './src/components/AuthScreen';
 import { MapScreen } from './src/components/MapScreen';
 import { colors } from './src/theme';
@@ -34,7 +35,9 @@ function Root() {
   if (status === 'signedOut') return <AuthScreen />;
   return (
     <CalendarProvider>
-      <MapScreen />
+      <DayProvider>
+        <MapScreen />
+      </DayProvider>
     </CalendarProvider>
   );
 }

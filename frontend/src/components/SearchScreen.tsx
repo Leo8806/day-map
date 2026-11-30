@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { buildings, events, recentSearches, type CampusEvent } from '../data';
+import { buildings, campusBuildingId, recentSearches } from '../data';
+import { fitLabel, useDay } from '../day';
+import type { DiscoveryEvent } from '../api';
 import { colors } from '../theme';
+import { campusRange } from '../time';
 
 export function SearchScreen({
   onCancel,
@@ -11,12 +14,13 @@ export function SearchScreen({
   onCancel: () => void;
   onOpenEvent: (eventId: string) => void;
 }) {
+  const day = useDay();
   const [query, setQuery] = useState('');
   const needle = query.trim().toLowerCase();
   const results = needle
-    ? events.filter((event) => {
-        const building = buildings.find((item) => item.id === event.buildingId);
-        const haystack = [event.title, event.category, event.place, building?.name ?? ''].join(' ').toLowerCase();
+    ? day.events.filter((event) => {
+        const building = buildings.find((item) => item.id === campusBuildingId(event.building));
+        const haystack = [event.title, event.category, event.location, event.building ?? '', building?.name ?? ''].join(' ').toLowerCase();
         return haystack.includes(needle);
       })
     : [];
@@ -56,7 +60,7 @@ export function SearchScreen({
             <Text style={styles.kicker}>RESULTS</Text>
             {results.length === 0 ? <Text style={styles.empty}>Nothing matches that search.</Text> : null}
             {results.map((event) => (
-              <ResultCard key={event.id} event={event} onPress={() => onOpenEvent(event.id)} />
+              <ResultCard key={event.event_id} event={event} onPress={() => onOpenEvent(String(event.event_id))} />
             ))}
           </>
         ) : (
@@ -78,10 +82,10 @@ export function SearchScreen({
   );
 }
 
-function ResultCard({ event, onPress }: { event: CampusEvent; onPress: () => void }) {
-  const building = buildings.find((item) => item.id === event.buildingId);
-  const time = event.when.split(' · ').pop();
-  const missed = event.fit === 'wont';
+function ResultCard({ event, onPress }: { event: DiscoveryEvent; onPress: () => void }) {
+  const building = buildings.find((item) => item.id === campusBuildingId(event.building));
+  const time = campusRange(event.start_time, event.end_time);
+  const missed = event.feasibility === 'wont_make_it' || event.feasibility === 'unknown';
 
   return (
     <Pressable onPress={onPress} style={[styles.result, missed && styles.resultMissed]}>
@@ -90,7 +94,7 @@ function ResultCard({ event, onPress }: { event: CampusEvent; onPress: () => voi
         {building?.name} · {time}
       </Text>
       <View style={[styles.pill, missed && styles.pillMissed]}>
-        <Text style={[styles.pillText, missed && styles.pillTextMissed]}>{event.spare}</Text>
+        <Text style={[styles.pillText, missed && styles.pillTextMissed]}>{fitLabel(event)}</Text>
       </View>
     </Pressable>
   );

@@ -1,6 +1,8 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
+import { campusStamp, endOfCampusDayStamp } from './time';
+
 // --------------------------------------------------
 // Server address
 // --------------------------------------------------
@@ -22,7 +24,7 @@ export const API_URL = defaultApiUrl();
 // --------------------------------------------------
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public data: unknown = null) {
     super(message);
   }
 }
@@ -82,7 +84,7 @@ export async function api<T>(path: string, { method = 'GET', body, auth = true }
 
   if (!response.ok) {
     if (response.status === 401 && auth && authToken) onUnauthorized?.();
-    throw new ApiError(response.status, messageFrom(data, response.status));
+    throw new ApiError(response.status, messageFrom(data, response.status), data);
   }
   return data as T;
 }
@@ -139,6 +141,43 @@ export const authApi = {
     api<User>('/users/me', { method: 'PATCH', body: changes }),
 };
 
+export type Feasibility = 'fits' | 'tight' | 'wont_make_it' | 'unknown';
+
+export type DiscoveryEvent = {
+  event_id: number;
+  title: string;
+  description: string;
+  category: string;
+  location: string;
+  building: string | null;
+  start_time: string;
+  end_time: string;
+  feasibility: Feasibility;
+  spare_minutes: number | null;
+  conflicts: {
+    warnings: { type: string; with?: string; source?: string; minutes?: number; shortfall_minutes?: number }[];
+    unverified_routes: { with?: string; reason?: string }[];
+  };
+};
+
+export type TravelLeg = {
+  minutes: number | null;
+  status: string;
+  available_minutes: number;
+  spare_minutes: number | null;
+};
+
+export type ScheduleItem = {
+  id: number;
+  title: string;
+  location: string;
+  start_time: string;
+  end_time: string;
+  source: 'daymap' | 'google' | 'manual' | string;
+  conflicts: DiscoveryEvent['conflicts'];
+  travel_from_previous: TravelLeg | null;
+};
+
 export const calendarApi = {
   status: () => api<CalendarStatus>('/google-calendar/status'),
   authorizeUrl: (appRedirect: string) =>
@@ -148,4 +187,32 @@ export const calendarApi = {
   sync: (full = false) => api<SyncResult>(`/google-calendar/sync${full ? '?full=true' : ''}`, { method: 'POST' }),
   disconnect: () => api<{ message: string }>('/google-calendar/disconnect', { method: 'DELETE' }),
   commitments: () => api<Commitment[]>('/calendar/commitments'),
+};
+
+export const discoveryApi = {
+  today: () => {
+    const params = new URLSearchParams({
+      start: campusStamp(new Date()),
+      end: endOfCampusDayStamp(),
+      include_unreachable: 'true',
+      limit: '100',
+    });
+    return api<DiscoveryEvent[]>(`/discovery/recommendations?${params}`);
+  },
+  alternatives: (eventId: number) => api<DiscoveryEvent[]>(`/discovery/alternatives/${eventId}`),
+  swap: (eventId: number, replacementId: number, override = false) =>
+    api<{ removed_event_id: number; added_event_id: number }>(`/discovery/swap/${eventId}`, {
+      method: 'POST',
+      body: { replacement_event_id: replacementId, override_conflicts: override },
+    }),
+};
+
+export const scheduleApi = {
+  list: () => api<ScheduleItem[]>('/schedule'),
+  add: (eventId: number, override = false) =>
+    api<{ message: string }>('/schedule/events', {
+      method: 'POST',
+      body: { event_id: eventId, override_conflicts: override },
+    }),
+  remove: (eventId: number) => api<{ message: string }>(`/schedule/events/${eventId}`, { method: 'DELETE' }),
 };

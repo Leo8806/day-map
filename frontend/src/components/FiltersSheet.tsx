@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { categories, events, type Category } from '../data';
+import { categories, type Category } from '../data';
+import { useDay } from '../day';
 import { colors } from '../theme';
+import { campusHour } from '../time';
 
 const DAY_START = 8;
 const DAY_END = 21;
@@ -26,9 +28,11 @@ export function FiltersSheet({
   onReset: () => void;
   onClose: () => void;
 }) {
-  const count = events.filter((event) => {
+  const day = useDay();
+  const count = day.events.filter((event) => {
     const inCategory = category == null || event.category === category;
-    return inCategory && event.startHour >= startHour && event.startHour < endHour;
+    const hour = campusHour(event.start_time);
+    return inCategory && hour >= startHour && hour < endHour;
   }).length;
 
   return (

@@ -62,6 +62,19 @@ export const categories: Category[] = [
 
 export const mapChips: Category[] = ['Career', 'Research', 'Social'];
 
+const BACKEND_BUILDINGS: Record<string, string> = {
+  'Huntsman Hall': 'huntsman',
+  'Houston Hall': 'houston',
+  'Towne Building': 'towne',
+  'Van Pelt Library': 'vanpelt',
+  'Levine Hall': 'levine',
+};
+
+export function campusBuildingId(name: string | null | undefined) {
+  if (!name) return null;
+  return BACKEND_BUILDINGS[name] ?? null;
+}
+
 export const buildings: Building[] = [
   { id: 'huntsman', name: 'Huntsman', walk: '6 min walk from Towne.' },
   { id: 'houston', name: 'Houston Hall', walk: '6 min walk from Towne.' },

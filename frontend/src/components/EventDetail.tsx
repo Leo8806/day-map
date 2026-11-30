@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { events, sharedDetail } from '../data';
+import { ApiError, discoveryApi, type DiscoveryEvent } from '../api';
+import { fitLabel, useDay } from '../day';
 import { colors } from '../theme';
-import { FixConflictSheet } from './FixConflictSheet';
+import { campusRange } from '../time';
 
 export function EventDetail({
   eventId,
@@ -14,15 +15,18 @@ export function EventDetail({
 }: {
   eventId: string;
   added: boolean;
-  onAdd: (id: string) => void;
+  onAdd: () => void;
   onBack: () => void;
   onViewDay: () => void;
 }) {
-  const event = events.find((item) => item.id === eventId);
-  const [finding, setFinding] = useState(false);
-  const [confirmed, setConfirmed] = useState(false);
-  const showingAdded = added || confirmed;
+  const day = useDay();
+  const event = day.events.find((item) => String(item.event_id) === eventId);
+  const [busy, setBusy] = useState(false);
+  const [conflict, setConflict] = useState<string | null>(null);
+  const [alternatives, setAlternatives] = useState<DiscoveryEvent[]>([]);
   if (!event) return null;
+  const emptyFit = day.isEmptyDay;
+  const label = emptyFit ? 'fits' : fitLabel(event);
 
   return (
     <View style={styles.screen}>
@@ -35,63 +39,42 @@ export function EventDetail({
           <Text style={styles.wordmark}>DAY MAP</Text>
         </View>
 
-        <Text style={styles.eyebrow}>{event.eyebrow}</Text>
+        <Text style={styles.eyebrow}>{event.category.toUpperCase()}</Text>
         <Text style={styles.title}>{event.title}</Text>
-        <Text style={styles.meta}>⌂  {event.place}</Text>
-        <Text style={styles.meta}>◷  {event.when}</Text>
+        <Text style={styles.meta}>⌂  {event.location}</Text>
+        <Text style={styles.meta}>◷  {campusRange(event.start_time, event.end_time)}</Text>
 
         <View style={styles.fitCard}>
           <Text style={styles.kicker}>DOES IT FIT?</Text>
-          <Text style={styles.body}>{sharedDetail.classNote}</Text>
-          <Text style={styles.arrive}>{sharedDetail.arrive}</Text>
-          <View style={[styles.spare, event.fit === 'tight' && styles.spareTight, event.fit === 'wont' && styles.spareWont]}>
+          <Text style={styles.body}>
+            {emptyFit ? 'Nothing else on your day yet, so this fits.' : fitSentence(event)}
+          </Text>
+          <View style={[styles.spare, event.feasibility === 'tight' && styles.spareTight, (event.feasibility === 'wont_make_it' || event.feasibility === 'unknown') && styles.spareWont]}>
             <Text
               style={[
                 styles.spareText,
-                event.fit === 'tight' && styles.spareTightText,
-                event.fit === 'wont' && styles.spareWontText,
+                event.feasibility === 'tight' && styles.spareTightText,
+                (event.feasibility === 'wont_make_it' || event.feasibility === 'unknown') && styles.spareWontText,
               ]}
             >
-              {event.spare}
+              {label}
             </Text>
           </View>
-          <View style={styles.walk}>
-            <View style={styles.stop}>
-              <Text style={styles.stopText}>Towne</Text>
-            </View>
-            <Text style={styles.walkTime}>6 min</Text>
-            <View style={[styles.stop, styles.stopEnd]}>
-              <Text style={styles.stopText}>{event.destination}</Text>
-            </View>
-          </View>
-        </View>
-
-        <View style={styles.before}>
-          <Text style={styles.beforeKicker}>BEFORE YOUR LAB</Text>
-          <Text style={styles.beforeBody}>{sharedDetail.beforeLab}</Text>
-        </View>
-
-        <Text style={styles.section}>WHO'S GOING</Text>
-        <View style={styles.going}>
-          {['MA', 'JL', 'RK'].map((initials, index) => (
-            <View key={initials} style={[styles.avatar, { marginLeft: index === 0 ? 0 : -8 }]}>
-              <Text style={styles.avatarText}>{initials}</Text>
-            </View>
-          ))}
-          <Text style={styles.goingText}>{sharedDetail.going}</Text>
         </View>
 
         <Text style={styles.section}>ABOUT THIS EVENT</Text>
-        <Text style={styles.about}>{sharedDetail.about}</Text>
+        <Text style={styles.about}>{event.description}</Text>
       </ScrollView>
 
       <View style={styles.footer}>
-        {showingAdded ? null : (
-          <Pressable onPress={() => setFinding(true)}>
-            <Text style={styles.find}>Find another way</Text>
+        {conflict ? <Text style={styles.conflict}>{conflict}</Text> : null}
+        {alternatives.map((option) => (
+          <Pressable key={option.event_id} onPress={() => void save(option.event_id)} style={styles.alt}>
+            <Text style={styles.altTitle}>{option.title}</Text>
+            <Text style={styles.altMeta}>{fitLabel(option)}</Text>
           </Pressable>
-        )}
-        {showingAdded ? (
+        ))}
+        {added ? (
           <View style={styles.added}>
             <Text style={styles.addedText}>✓  Added to your day</Text>
             <Pressable onPress={onViewDay}>
@@ -99,25 +82,51 @@ export function EventDetail({
             </Pressable>
           </View>
         ) : (
-          <Pressable onPress={() => onAdd(eventId)} style={styles.add}>
-            <Text style={styles.addText}>Add to my day</Text>
-          </Pressable>
+          <>
+            {conflict ? (
+              <Pressable onPress={() => void loadAlternatives()}>
+                <Text style={styles.find}>Find alternatives</Text>
+              </Pressable>
+            ) : null}
+            <Pressable onPress={() => void save(event.event_id, Boolean(conflict))} disabled={busy} style={styles.add}>
+              {busy ? <ActivityIndicator color={colors.white} /> : <Text style={styles.addText}>{conflict ? 'Add anyway' : 'Add to my day'}</Text>}
+            </Pressable>
+          </>
         )}
       </View>
-      <FixConflictSheet
-        visible={finding}
-        kicker="FIND ANOTHER WAY"
-        headline="Instead of this event"
-        verb="Add"
-        onClose={() => setFinding(false)}
-        onSwap={(id) => {
-          setFinding(false);
-          setConfirmed(true);
-          onAdd(id);
-        }}
-      />
     </View>
   );
+
+  async function save(id: number, override = false) {
+    setBusy(true);
+    try {
+      await day.add(id, override);
+      setConflict(null);
+      setAlternatives([]);
+      onAdd();
+    } catch (error) {
+      setConflict(error instanceof Error ? error.message : 'Could not add this event');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadAlternatives() {
+    try {
+      setAlternatives(await discoveryApi.alternatives(event!.event_id));
+    } catch (error) {
+      setConflict(error instanceof ApiError ? error.message : 'Could not load alternatives');
+    }
+  }
+}
+
+function fitSentence(event: DiscoveryEvent) {
+  const overlap = event.conflicts.warnings.find((warning) => warning.type === 'time_overlap');
+  if (overlap?.with && overlap.minutes != null) return `Overlaps ${overlap.with} by ${Math.round(overlap.minutes)} min`;
+  const travel = event.conflicts.warnings.find((warning) => warning.type === 'travel');
+  if (travel?.with) return `Won't make it before ${travel.with}`;
+  if (event.feasibility === 'unknown') return 'Walk time unknown';
+  return fitLabel(event);
 }
 
 const styles = StyleSheet.create({
@@ -187,6 +196,10 @@ const styles = StyleSheet.create({
   about: { marginTop: 8, fontSize: 16, lineHeight: 22, color: colors.ink },
   footer: { paddingHorizontal: 20, paddingBottom: 8, gap: 10 },
   find: { textAlign: 'center', color: colors.ink, textDecorationLine: 'underline', fontSize: 15 },
+  conflict: { color: colors.danger, fontSize: 14, lineHeight: 20 },
+  alt: { borderWidth: 1, borderColor: colors.line, borderRadius: 12, padding: 10 },
+  altTitle: { color: colors.ink, fontSize: 16 },
+  altMeta: { color: colors.muted, marginTop: 2 },
   add: {
     backgroundColor: colors.orange,
     borderRadius: 14,
