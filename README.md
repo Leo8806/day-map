@@ -15,69 +15,35 @@ This project is being developed for **CIS 4120: Human-Computer Interaction** at 
 
 ### Event Discovery
 
-- Interactive campus map displaying event locations
-- Search events by title, description, or location
-- Filter events by category, date, and upcoming status
+- Interactive campus map showing which buildings have events today
+- Search events by title, category, building, or location
+- Filter events by category and by time of day
 - View event details, locations, and times
-- Save and bookmark events
-- Automatically import events from the Penn Engineering calendar
-- Submit events for administrator approval
-- Update imported events without creating duplicates
 
 ### Personal Scheduling
 
-- Create and manage a personal daily schedule
-- Add or remove campus events
-- Add manual commitments, including classes and meetings
-- Import existing calendar commitments
-- Detect overlapping events and scheduling conflicts
-- Estimate travel times between locations
-- Configure travel-time buffers
-- Display event feasibility as:
-  - **Fits:** Enough time to attend and travel
-  - **Tight:** Possible, but limited extra time
-  - **Won't Make It:** Conflicts with an existing commitment or travel requirements
-  - **Unknown:** Not enough location or routing information
-- Allow users to override conflicts with an **Add Anyway** option
-- Suggest alternative events when scheduling conflicts occur
-- Swap scheduled events for alternatives
-
-### Personalized Recommendations
-
-- Recommend events based on user interests and categories
-- Identify free-time gaps between commitments
-- Suggest events that fit into available time
-- Consider scheduling conflicts and travel feasibility
-- Help users discover nearby events they might otherwise miss
+- Start with an empty day and add or remove campus events
+- Detect overlapping events and walks that are too short
+- Estimate the walk between buildings
+- Show whether an event fits:
+  - **Fits:** Enough time to attend and walk there
+  - **Tight:** Possible, with little time to spare
+  - **Won't Make It:** Overlaps something on the day, or the walk does not fit
+  - **Unknown:** The walk could not be calculated
+- Confirm a conflict with **Add anyway**
+- Suggest other events when one does not fit, and swap it in
 
 ### Campus Navigation
 
-- Store campus building names and coordinates
-- Recognize alternative building names and abbreviations
-- Estimate walking, driving, and cycling routes
-- Use OpenStreetMap-based geocoding and Valhalla routing
-- Handle unavailable routes without inventing travel times
+- Store the names and coordinates of the buildings used by today's events
+- Recognize short building names such as Houston, Levine, and Towne
+- Ask a Valhalla walking route for the minutes between two buildings
+- Leave the walk unknown when that route does not come back, and never call an unknown walk a fit
 
-### Social and Networking
+### Calendar
 
-- RSVP to events
-- View event attendee counts
-- See attendees who have opted into visibility
-- Create and update public profiles
-- Send and accept friend requests
-- Block other users
-- Discover other students attending the same events
-- Opt into event-based networking
-- Send private one-to-one messages
-
-### Calendar Integration
-
-- Import calendar events using `.ics` files
-- Export schedules as `.ics` files
-- Connect Google Calendar (read-only OAuth) with incremental `syncToken` sync on app open and from a Sync button; setup in [backend/GOOGLE_CALENDAR_SETUP.md](backend/GOOGLE_CALENDAR_SETUP.md)
-- Retrieve upcoming scheduled events through a reminder endpoint
-
-Push notifications and Google Calendar push webhooks (`events.watch`) are not yet implemented.
+- Connect Google Calendar from Profile and sync it read-only, including on app open. Setup is in [backend/GOOGLE_CALENDAR_SETUP.md](backend/GOOGLE_CALENDAR_SETUP.md)
+- Show synced Google events on My Day as fixed blocks
 
 ## Technology Stack
 
@@ -99,7 +65,7 @@ Push notifications and Google Calendar push webhooks (`events.watch`) are not ye
 - Expo
 
 **Event Data**
-- Penn Engineering Events Calendar
+- Seven campus events written into the local database when the API starts
 
 ## Project Structure
 
@@ -133,6 +99,8 @@ day-map/
 The project structure may include additional backend services and routers as development continues.
 
 ## Running the Frontend
+
+Start the API first (see [Backend Setup](#backend-setup)). The phone loads events from that API. With both on the same Wi-Fi, the app uses the computer's address on port 8000.
 
 ### Expo Go
 
@@ -205,32 +173,31 @@ pip install -r requirements.txt
 
 ### 3. Configure Environment Variables
 
-Generate a secure JWT signing key:
+Copy the example file. The server loads `backend/.env` on startup.
+
+```bash
+cp .env.example .env
+```
+
+Generate a signing key and set `DAYMAP_SECRET_KEY` in that file:
 
 ```bash
 python3 -c 'import secrets; print(secrets.token_hex(32))'
 ```
 
-Copy the generated value and configure:
-
-```bash
-export DAYMAP_SECRET_KEY="YOUR_GENERATED_SECRET_KEY"
-export DAYMAP_ROUTING_PROVIDER=valhalla
-```
-
-Use the same secret key across server restarts.
+Keep the same key across restarts. A variable exported in the terminal is used in place of the value in the file. Walking routes use the public Valhalla server unless `DAYMAP_VALHALLA_URL` is set.
 
 Never commit secret keys or `.env` files to GitHub.
 
 ### 4. Start the Backend
 
-From the backend directory:
+From the backend directory, in its own terminal:
 
 ```bash
-uvicorn main:app --reload
+uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-The API runs locally at:
+`--host 0.0.0.0` lets a phone on the same Wi-Fi reach the API. On this computer the API is at:
 
 http://127.0.0.1:8000
 
@@ -242,11 +209,11 @@ Health check:
 
 http://127.0.0.1:8000/health
 
-The SQLite database is initialized locally.
+Starting the API creates `backend/daymap.db` when that file is missing. It writes today's seven campus events and the buildings they use: Houston Hall, Huntsman Hall, Towne Building, Van Pelt Library, and Levine Hall. A new account starts with an empty day. The database file stays on that computer and is not committed.
 
 ## Importing Penn Engineering Events
 
-Day Map imports events from the Penn Engineering Events Calendar.
+The seven events written at startup are enough to use the map. This importer adds events from the Penn Engineering Events Calendar on top of those.
 
 The importer retrieves available event information, including:
 
@@ -283,7 +250,7 @@ The backend must remain running for automatic refresh to work. Avoid running dup
 
 ## Campus Building Setup
 
-Day Map uses stored campus building locations to estimate travel times.
+The five buildings used by today's events are written when the API starts. The commands below add a wider campus list, which walking times can use once those buildings are saved.
 
 To preview building coordinates:
 
@@ -427,7 +394,7 @@ The backend considers:
 2. Existing scheduled commitments.
 3. Travel time from the previous commitment.
 4. Travel time to the next commitment.
-5. User-configured travel buffers.
+5. A five-minute buffer after the walk.
 
 Events can be classified as:
 
@@ -436,9 +403,7 @@ Events can be classified as:
 - **Won't Make It:** The event conflicts with another commitment or travel requirements.
 - **Unknown:** The system cannot reliably determine feasibility.
 
-If an event conflicts with the user's schedule, the frontend should display a warning and allow the user to cancel or select **Add Anyway**.
-
-Saving an event, adding it to a schedule, and RSVPing are separate actions.
+If an event conflicts with the day, the app shows **Scheduling conflict**. **Add anyway** is what puts it on the day. The gray **+** does not.
 
 ## Authentication
 
@@ -454,26 +419,14 @@ Administrator endpoints require administrator permissions.
 
 ## Frontend Integration
 
-The React Native/Expo frontend should connect to the backend for:
+The Expo app already uses this API for sign-in, the campus map, event details, My Day, walking times, conflict warnings, Add anyway, and swaps. On a phone, start the API with `--host 0.0.0.0` and run Expo from `frontend/` so the app can reach port 8000 on that computer.
 
-- Authentication and profiles
-- Event discovery and filtering
-- Interactive campus map and building information
-- Event details and RSVPs
-- Personal schedules and calendar commitments
-- Walking-time estimates
-- Conflict warnings and overrides
-- Personalized recommendations
-- Free-time discovery
-- Alternative events and schedule swaps
+Still API-only, with no screen yet:
+
+- RSVPs and attendee lists
 - Networking and messaging
+- Free-time discovery
 - Upcoming-event reminders
-
-The integration branch is:
-
-`integrate-frontend-backend`
-
-When testing on a physical phone, use the computer's reachable local IP address or a deployed API URL rather than `localhost`.
 
 ## Testing
 
@@ -506,14 +459,11 @@ These features have been implemented in backend code but have not all been verif
 
 ### Frontend
 
-- Complete backend integration
-- Replace remaining mock data with live API responses
-- Display event pins and event details on the campus map
-- Complete the My Day timeline
-- Display feasibility and travel-time warnings
-- Support conflict overrides and alternative suggestions
-- Connect profiles, attendees, networking, and messaging
-- Test the complete app on a physical device
+Sign-in, the map, event details, My Day, walking times, and conflict swaps are connected to the API.
+
+- RSVP and attendee screens
+- Networking and messaging screens
+- Free-time and reminder screens
 
 ### Google Calendar
 
@@ -547,9 +497,7 @@ SQLite is currently used for local development. SQLAlchemy's `create_all` does n
 
 The backend contains implementations for the major features described in the project portfolio, including event discovery, personal scheduling, travel feasibility, recommendations, calendar files, RSVP, and networking.
 
-These implementations still require full testing and frontend integration before the application can be considered complete.
-
-Google Calendar synchronization and push notifications remain unfinished.
+The map, My Day, and conflict flow are connected to this API. RSVPs, networking, messaging, reminders, Google Calendar setup, and push notifications are still open.
 
 ## Team Responsibilities
 
