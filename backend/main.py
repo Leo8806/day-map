@@ -23,7 +23,7 @@ from auth import (
     get_current_user,
     get_current_admin,
 )
-from services.demo_events import CAMPUS_TZ, upsert_seed_events
+from services.demo_events import CAMPUS_TZ, ensure_campus_buildings, upsert_seed_events
 from services.scheduler import start_scheduler, stop_scheduler
 
 from pwdlib import PasswordHash
@@ -37,38 +37,35 @@ init_db()
 
 password_hash = PasswordHash.recommended()
 
-DEMO_EMAIL = "demo@daymap.app"
-DEMO_PASSWORD = "daymap-demo"
+CATALOG_EMAIL = "catalog@daymap.app"
 
 
 def to_utc_naive(dt: datetime) -> datetime:
     return dt.astimezone(timezone.utc).replace(tzinfo=None)
 
 
-def seed_demo_data() -> None:
-    """Create a demo student and keep the sample events on today's clock."""
+def load_campus_catalog() -> None:
+    """Keep today's events and their buildings in the database. Nobody's day is filled in."""
     db = SessionLocal()
     try:
-        user = db.query(User).filter(User.email == DEMO_EMAIL).first()
-        if user is None:
-            user = User(
-                name="Demo Student",
-                email=DEMO_EMAIL,
-                password_hash=password_hash.hash(DEMO_PASSWORD),
-                is_admin=True,
-                interests="Career,Research",
+        ensure_campus_buildings(db)
+        owner = db.query(User).filter(User.email == CATALOG_EMAIL).first()
+        if owner is None:
+            owner = User(
+                name="Day Map",
+                email=CATALOG_EMAIL,
+                password_hash=password_hash.hash(os.urandom(32).hex()),
+                is_admin=False,
             )
-            db.add(user)
+            db.add(owner)
             db.commit()
-            db.refresh(user)
-
-        upsert_seed_events(db, user, datetime.now(CAMPUS_TZ))
+            db.refresh(owner)
+        upsert_seed_events(db, owner, datetime.now(CAMPUS_TZ))
     finally:
         db.close()
 
 
-if os.getenv("DAYMAP_SEED_DEMO") == "1":
-    seed_demo_data()
+load_campus_catalog()
 
 
 # --------------------------------------------------

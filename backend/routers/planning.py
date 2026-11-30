@@ -1,6 +1,5 @@
 """Day Map student planning API. Times stored as naive UTC for compatibility with existing database."""
 import os
-import json
 import math
 import re
 from datetime import datetime, timezone
@@ -79,7 +78,7 @@ def valhalla_eta(origin: Building, destination: Building, mode: str) -> int | No
         {"lat": destination.latitude, "lon": destination.longitude},
     ], "costing": costing, "units": "kilometers"}
     try:
-        response = requests.get(url, params={"json": json.dumps(payload)}, timeout=8)
+        response = requests.post(url, json=payload, timeout=8)
         response.raise_for_status()
         seconds = response.json()["trip"]["summary"]["time"]
         if not isinstance(seconds, (int, float)) or seconds < 0:

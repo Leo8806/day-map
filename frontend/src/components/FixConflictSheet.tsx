@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError, discoveryApi, type DiscoveryEvent } from '../api';
@@ -25,6 +25,8 @@ export function FixConflictSheet({
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [canOverride, setCanOverride] = useState(false);
+  const swapping = useRef(false);
   const selected = options.find((item) => item.event_id === selectedId) ?? options[0];
 
   useEffect(() => {
@@ -51,16 +53,21 @@ export function FixConflictSheet({
     };
   }, [visible, eventId]);
 
-  async function swap() {
-    if (eventId == null || selected == null) return;
+  async function swap(override = false) {
+    if (eventId == null || selected == null || swapping.current) return;
+    swapping.current = true;
     setBusy(true);
     setError(null);
+    setCanOverride(false);
     try {
-      await day.swap(eventId, selected.event_id);
+      await day.swap(eventId, selected.event_id, override);
       onSwapped();
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'Could not swap this event');
+      const message = caught instanceof ApiError ? caught.message : 'Could not swap this event';
+      setError(message);
+      setCanOverride(caught instanceof ApiError && caught.status === 409 && !message.toLowerCase().includes('already scheduled'));
     } finally {
+      swapping.current = false;
       setBusy(false);
     }
   }
@@ -108,6 +115,11 @@ export function FixConflictSheet({
           <Pressable onPress={() => void swap()} disabled={busy || selected == null} style={styles.swap}>
             {busy ? <ActivityIndicator color={colors.white} /> : <Text style={styles.swapText}>Swap in {selected?.title ?? 'an event'}</Text>}
           </Pressable>
+          {canOverride ? (
+            <Pressable onPress={() => void swap(true)} disabled={busy} style={styles.override}>
+              <Text style={styles.overrideText}>Swap anyway</Text>
+            </Pressable>
+          ) : null}
         </View>
       </View>
     </Modal>
@@ -176,4 +188,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   swapText: { color: colors.white, fontSize: 16 },
+  override: { marginTop: 8, alignItems: 'center', paddingVertical: 8 },
+  overrideText: { color: colors.ink, textDecorationLine: 'underline' },
 });

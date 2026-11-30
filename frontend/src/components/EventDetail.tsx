@@ -88,7 +88,18 @@ export function EventDetail({
                 <Text style={styles.find}>Find alternatives</Text>
               </Pressable>
             ) : null}
-            <Pressable onPress={() => void save(event.event_id, Boolean(conflict))} disabled={busy} style={styles.add}>
+            <Pressable
+              onPress={() => {
+                const blocked = !conflict && !day.isEmptyDay && (event.feasibility === 'wont_make_it' || event.feasibility === 'unknown');
+                if (blocked) {
+                  setConflict('Scheduling conflict');
+                  return;
+                }
+                void save(event.event_id, Boolean(conflict));
+              }}
+              disabled={busy}
+              style={styles.add}
+            >
               {busy ? <ActivityIndicator color={colors.white} /> : <Text style={styles.addText}>{conflict ? 'Add anyway' : 'Add to my day'}</Text>}
             </Pressable>
           </>
@@ -105,7 +116,7 @@ export function EventDetail({
       setAlternatives([]);
       onAdd();
     } catch (error) {
-      setConflict(error instanceof Error ? error.message : 'Could not add this event');
+      setConflict(error instanceof ApiError && error.status === 409 ? 'Scheduling conflict' : error instanceof Error ? error.message : 'Could not add this event');
     } finally {
       setBusy(false);
     }

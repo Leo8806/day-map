@@ -46,6 +46,16 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(rows[0]['event_id'], research.id)
         self.assertEqual(rows[0]['feasibility'], 'fits')
 
+    def test_an_event_already_on_the_day_is_not_an_alternative(self):
+        begin = self.now + timedelta(days=1)
+        original = self.event('Panel', begin, begin + timedelta(hours=1))
+        held = self.event('Lab tour', begin + timedelta(hours=2), begin + timedelta(hours=3))
+        self.db.add(ScheduledEvent(user_id=self.user.id, event_id=original.id))
+        self.db.add(ScheduledEvent(user_id=self.user.id, event_id=held.id))
+        self.db.commit()
+        rows = alternatives(original.id, 10, self.user, self.db)
+        self.assertFalse(any(row['event_id'] == held.id for row in rows))
+
     def test_overlapping_alternative_excluded(self):
         begin = self.now + timedelta(days=1)
         original = self.event('Original', begin, begin+timedelta(hours=1))

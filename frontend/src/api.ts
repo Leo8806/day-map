@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
-import { campusStamp, endOfCampusDayStamp } from './time';
+import { endOfCampusDayStamp, startOfCampusDayStamp } from './time';
 
 // --------------------------------------------------
 // Server address
@@ -192,7 +192,7 @@ export const calendarApi = {
 export const discoveryApi = {
   today: () => {
     const params = new URLSearchParams({
-      start: campusStamp(new Date()),
+      start: startOfCampusDayStamp(),
       end: endOfCampusDayStamp(),
       include_unreachable: 'true',
       limit: '100',

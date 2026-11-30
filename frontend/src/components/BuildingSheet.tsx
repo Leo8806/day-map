@@ -35,10 +35,7 @@ export function BuildingSheet({
       setAlternatives([]);
       onAdded();
     } catch (error) {
-      setConflict({
-        id: eventId,
-        message: error instanceof Error ? error.message : 'Could not add this event',
-      });
+      setConflict({ id: eventId, message: conflictMessage(error) });
     } finally {
       setBusyId(null);
     }
@@ -78,7 +75,15 @@ export function BuildingSheet({
               added={isOnSchedule(day.schedule, event.event_id)}
               busy={busyId === event.event_id}
               onPress={() => onOpenEvent(String(event.event_id))}
-              onAdd={() => void addEvent(event.event_id)}
+              onAdd={() => {
+                const blocked = !day.isEmptyDay && (event.feasibility === 'wont_make_it' || event.feasibility === 'unknown');
+                if (blocked) {
+                  setConflict({ id: event.event_id, message: 'Scheduling conflict' });
+                  setAlternatives([]);
+                  return;
+                }
+                void addEvent(event.event_id);
+              }}
             />
           ))}
           {conflict ? (
@@ -109,6 +114,11 @@ export function BuildingSheet({
       </View>
     </Modal>
   );
+}
+
+function conflictMessage(error: unknown) {
+  if (error instanceof ApiError && error.status === 409) return 'Scheduling conflict';
+  return error instanceof Error ? error.message : 'Could not add this event';
 }
 
 function EventRow({

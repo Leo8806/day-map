@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
 import {
@@ -31,6 +31,7 @@ export function DayProvider({ children }: { children: ReactNode }) {
   const [schedule, setSchedule] = useState<ScheduleItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const removing = useRef(new Set<number>());
 
   const refresh = useCallback(async () => {
     try {
@@ -67,8 +68,21 @@ export function DayProvider({ children }: { children: ReactNode }) {
 
   const remove = useCallback(
     async (eventId: number) => {
-      await scheduleApi.remove(eventId);
-      await refresh();
+      if (removing.current.has(eventId)) return;
+      removing.current.add(eventId);
+      try {
+        try {
+          await scheduleApi.remove(eventId);
+        } catch (caught) {
+          // A second tap can arrive after the first delete already succeeded.
+          if (!(caught instanceof ApiError) || caught.status !== 404) throw caught;
+        }
+        await refresh();
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : 'Could not remove that event');
+      } finally {
+        removing.current.delete(eventId);
+      }
     },
     [refresh],
   );

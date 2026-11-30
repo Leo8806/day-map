@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 
 from models import Base, Building, Event, ScheduledEvent, User
 from routers.planning import find_building
-from services.demo_events import CAMPUS_TZ, upsert_seed_events
+from services.demo_events import CAMPUS_BUILDINGS, CAMPUS_TZ, ensure_campus_buildings, upsert_seed_events
 
 
 class BuildingMatchTests(unittest.TestCase):
@@ -80,8 +80,26 @@ class DemoSeedTests(unittest.TestCase):
 
         self.assertEqual(scheduled.event_id, event_id)
         self.assertEqual(local_start.date(), datetime(2026, 12, 3).date())
-        self.assertEqual((local_start.hour, local_start.minute), (12, 30))
+        self.assertEqual((local_start.hour, local_start.minute), (9, 0))
         self.assertEqual(coffee.location, "Houston Hall · 2nd floor")
         self.assertEqual(self.db.query(Event).filter(Event.source == "seed").count(), 7)
         panel = self.db.query(Event).filter(Event.title == "Biotech panel").one()
         self.assertEqual(panel.location, "Levine Hall")
+
+
+class CampusBuildingTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        Base.metadata.create_all(self.engine)
+        self.db = Session(self.engine)
+
+    def tearDown(self):
+        self.db.close()
+        self.engine.dispose()
+
+    def test_event_buildings_are_inserted_once(self):
+        ensure_campus_buildings(self.db)
+        ensure_campus_buildings(self.db)
+        names = {row.name for row in self.db.query(Building).all()}
+        self.assertEqual(names, {name for name, _address, _lat, _lon in CAMPUS_BUILDINGS})
+        self.assertEqual(self.db.query(Building).count(), len(CAMPUS_BUILDINGS))

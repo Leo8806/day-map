@@ -59,6 +59,19 @@ class TravelTests(unittest.TestCase):
         self.assertEqual(second[0]["spare_minutes"], first[0]["spare_minutes"])
         self.assertLess(first[0]["spare_minutes"], 0)
 
+    def test_valhalla_sends_the_route_as_json(self):
+        from routers.planning import valhalla_eta
+
+        origin = self.db.query(Building).filter_by(name="Houston Hall").one()
+        destination = self.db.query(Building).filter_by(name="Levine Hall").one()
+        response = unittest.mock.Mock()
+        response.json.return_value = {"trip": {"summary": {"time": 125}}}
+        with patch("routers.planning.requests.post", return_value=response) as post:
+            self.assertEqual(valhalla_eta(origin, destination, "walking"), 3)
+        body = post.call_args.kwargs["json"]
+        self.assertEqual(body["costing"], "pedestrian")
+        self.assertEqual(body["locations"][0]["lat"], origin.latitude)
+
     def test_a_failed_walk_is_not_cached(self):
         start = self.now.replace(tzinfo=None)
         self.db.add(CalendarCommitment(

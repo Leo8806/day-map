@@ -125,11 +125,14 @@ def alternatives(event_id: int, limit: int = Query(10, ge=1, le=50),
     if not original or original.status != "approved":
         raise HTTPException(404, "Event not found")
     # If replacing an event already scheduled, omit it when evaluating candidates.
+    # Also omit anything else already on the day: it would look free, then the swap would refuse it.
+    scheduled_ids = {x["id"] for x in commitments(db, user.id) if x["source"] == "daymap"}
     existing = [x for x in commitments(db, user.id) if not (x["source"] == "daymap" and x["id"] == event_id)]
     window_start = original.start_time - timedelta(hours=2)
     window_end = original.end_time + timedelta(hours=2)
     events = db.scalars(select(Event).where(Event.status == "approved", Event.id != event_id,
                 Event.start_time >= window_start, Event.end_time <= window_end).limit(500)).all()
+    events = [event for event in events if event.id not in scheduled_ids]
     return rank(events, user, db, existing, include_unreachable=False)[:limit]
 
 

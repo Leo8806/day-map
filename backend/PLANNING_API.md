@@ -14,7 +14,7 @@ uvicorn main:app --reload
 
 Visit http://127.0.0.1:8000/docs. Register and log in to obtain a bearer token. Existing SQLite databases receive the **new tables** automatically; existing tables are not modified. Back up the SQLite file before upgrading. For production use a proper migration system.
 
-Demo seeding is now **off by default**. Set `DAYMAP_SEED_DEMO=1` only for local testing; never enable it on a public server. Existing seeded demo accounts in a previous database are **not** automatically removed. Provision real admins out-of-band; public registration never creates admins.
+Starting the API fills today's campus events and the buildings they use. A new account has an empty day until that person adds events. Public registration never creates admins.
 
 ## Student schedule and warnings
 

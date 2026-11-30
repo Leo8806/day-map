@@ -37,6 +37,12 @@ export function campusStamp(date: Date) {
   return `${part.year}-${part.month}-${part.day}T${part.hour}:${part.minute}:${part.second}${sign}${hours}:${minutes}`;
 }
 
+export function startOfCampusDayStamp(now = new Date()) {
+  const part = campusParts(now);
+  const secondsIntoDay = +part.hour * 3600 + +part.minute * 60 + +part.second;
+  return campusStamp(new Date(now.getTime() - secondsIntoDay * 1000));
+}
+
 export function endOfCampusDayStamp(now = new Date()) {
   const part = campusParts(now);
   const secondsIntoDay = +part.hour * 3600 + +part.minute * 60 + +part.second;
