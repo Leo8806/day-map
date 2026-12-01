@@ -235,7 +235,7 @@ export type SubmittedEvent = {
   status: EventStatus;
 };
 
-export type NewEvent = Pick<SubmittedEvent, 'title' | 'description' | 'location' | 'category' | 'start_time' | 'end_time'>;
+export type NewEvent = Pick<SubmittedEvent, 'title' | 'description' | 'location' | 'category' | 'start_time' | 'end_time'> & { speaker_messages?: boolean; registration_url?: string };
 
 export type CampusBuilding = { id: number; name: string; address: string };
 

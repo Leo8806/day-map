@@ -115,6 +115,10 @@ class Event(Base):
         nullable=False
     )
 
+    speaker_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    registration_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    speaker_messages: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+
     # Event Approval Status
     status: Mapped[str] = mapped_column(
         String(20),

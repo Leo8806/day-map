@@ -67,6 +67,8 @@ class UserUpdate(BaseModel):
 # --------------------------------------------------
 
 class EventCreate(BaseModel):
+    speaker_messages: bool = False
+    registration_url: str | None = Field(default=None, max_length=500, pattern=r"^https?://[^\s]+$")
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(min_length=1)
     location: str = Field(min_length=1, max_length=200)

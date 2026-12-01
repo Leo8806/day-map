@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  Switch,
   View,
 } from 'react-native';
 
@@ -28,6 +29,8 @@ export function CreateEventScreen({ onClose, onViewMap }: { onClose: () => void;
   const [buildings, setBuildings] = useState<CampusBuilding[] | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [registrationUrl, setRegistrationUrl] = useState('');
+  const [speakerMessages, setSpeakerMessages] = useState(false);
   const [building, setBuilding] = useState<string | null>(null);
   const [room, setRoom] = useState('');
   const [category, setCategory] = useState<string | null>(null);
@@ -76,6 +79,8 @@ export function CreateEventScreen({ onClose, onViewMap }: { onClose: () => void;
       const event = await eventsApi.create({
         title: title.trim(),
         description: description.trim(),
+        speaker_messages: speakerMessages,
+        registration_url: registrationUrl.trim() || undefined,
         location,
         category: category!,
         start_time: campusWallClockStamp(date, parseClock(startText)!),
@@ -190,6 +195,8 @@ export function CreateEventScreen({ onClose, onViewMap }: { onClose: () => void;
           style={styles.multiline}
         />
 
+        <Field label="EXTERNAL RSVP LINK (OPTIONAL)" value={registrationUrl} onChangeText={setRegistrationUrl} placeholder="https://..." autoCapitalize="none" />
+        <View style={{flexDirection: "row", alignItems: "center", gap: 12}}><Text style={{flex: 1, color: colors.ink}}>I am the speaker and allow students to message me</Text><Switch value={speakerMessages} onValueChange={setSpeakerMessages}/></View>
         {error ? (
           <View style={styles.error}>
             <Text style={styles.errorText}>{error}</Text>

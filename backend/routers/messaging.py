@@ -6,7 +6,7 @@ from sqlalchemy import select, or_, and_, func
 from sqlalchemy.orm import Session
 from auth import get_current_user
 from database import get_db
-from models import User, FriendRequest, EventAttendance, PublicProfile, DirectConversation, DirectMessage
+from models import User, FriendRequest, EventAttendance, PublicProfile, DirectConversation, DirectMessage, Event
 from routers.community import blocked
 
 router = APIRouter(prefix='/messages', tags=['messaging'])
@@ -27,8 +27,7 @@ def allowed_to_connect(db: Session, a: int, b: int) -> bool:
             and_(FriendRequest.sender_id == b, FriendRequest.receiver_id == a))))
     if friends is not None:
         return True
-    target = db.get(PublicProfile, b)
-    return bool(target and target.discoverable)
+    return db.scalar(select(Event.id).where(Event.speaker_id == b, Event.speaker_messages.is_(True), Event.status == "approved").limit(1)) is not None
 
 
 def participant(db: Session, conversation_id: int, user_id: int) -> DirectConversation:
@@ -41,14 +40,17 @@ def participant(db: Session, conversation_id: int, user_id: int) -> DirectConver
     return c
 
 
-def conversation_data(c: DirectConversation, me: int) -> dict:
-    return {'id': c.id, 'other_user_id': c.user_high_id if c.user_low_id == me else c.user_low_id,
+def conversation_data(c: DirectConversation, me: int, db: Session) -> dict:
+    other_id = c.user_high_id if c.user_low_id == me else c.user_low_id
+    other = db.get(User, other_id)
+    return {'id': c.id, 'other_user_id': other_id,
+            'person': {'id': other_id, 'name': other.name if other else 'Unavailable account'},
             'created_at': c.created_at.isoformat() + 'Z'}
 
 @router.post('/conversations', status_code=201)
 def start(body: StartConversation, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if not allowed_to_connect(db, user.id, body.recipient_id):
-        raise HTTPException(403, 'Recipient must be public or an accepted friend')
+        raise HTTPException(403, 'Recipient must be an accepted friend or an opted-in event speaker')
     low, high = sorted((user.id, body.recipient_id))
     c = db.scalar(select(DirectConversation).where(DirectConversation.user_low_id == low,
                                                     DirectConversation.user_high_id == high))
@@ -57,13 +59,13 @@ def start(body: StartConversation, user: User = Depends(get_current_user), db: S
         db.add(c)
         db.commit()
         db.refresh(c)
-    return conversation_data(c, user.id)
+    return conversation_data(c, user.id, db)
 
 @router.get('/conversations')
 def list_conversations(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     rows = db.scalars(select(DirectConversation).where(or_(DirectConversation.user_low_id == user.id,
         DirectConversation.user_high_id == user.id)).order_by(DirectConversation.id.desc())).all()
-    return [conversation_data(c, user.id) for c in rows if not blocked(db, user.id,
+    return [conversation_data(c, user.id, db) for c in rows if not blocked(db, user.id,
         c.user_high_id if c.user_low_id == user.id else c.user_low_id)]
 
 @router.get('/conversations/{conversation_id}')
@@ -81,7 +83,8 @@ def get_messages(conversation_id: int, limit: int = Query(50, ge=1, le=100),
 def send_message(conversation_id: int, body: SendMessage, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     c = participant(db, conversation_id, user.id)
     other = c.user_high_id if c.user_low_id == user.id else c.user_low_id
-    if not allowed_to_connect(db, user.id, other):
+    reply_allowed = (db.scalar(select(Event.id).where(Event.speaker_id == user.id, Event.speaker_messages.is_(True), Event.status == "approved").limit(1)) is not None and db.scalar(select(DirectMessage.id).where(DirectMessage.conversation_id == c.id, DirectMessage.sender_id == other).limit(1)) is not None)
+    if not allowed_to_connect(db, user.id, other) and not reply_allowed:
         raise HTTPException(403, 'Connection is no longer permitted')
     message = DirectMessage(conversation_id=c.id, sender_id=user.id, text=body.text.strip())
     if not message.text:

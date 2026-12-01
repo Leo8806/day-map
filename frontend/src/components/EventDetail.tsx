@@ -64,7 +64,7 @@ export function EventDetail({
 
         <Text style={styles.section}>ABOUT THIS EVENT</Text>
         <Text style={styles.about}>{event.description}</Text>
-        <SocialPanel key={event.event_id} eventId={event.event_id} />
+        <SocialPanel key={event.event_id} eventId={event.event_id} added={added} />
       </ScrollView>
 
       <View style={styles.footer}>

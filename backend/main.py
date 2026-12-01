@@ -233,6 +233,9 @@ def create_event(
         end_time=to_utc_naive(event_data.end_time),
         category=event_data.category,
         created_by=current_user.id,
+        speaker_id=current_user.id if event_data.speaker_messages else None,
+        speaker_messages=event_data.speaker_messages,
+        registration_url=event_data.registration_url,
         # Admins are the moderators, so their own events skip the approval queue.
         status="approved" if current_user.is_admin else "pending",
     )

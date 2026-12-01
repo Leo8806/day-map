@@ -6,7 +6,7 @@ from sqlalchemy import select, func, or_
 from sqlalchemy.orm import Session
 from auth import get_current_user
 from database import get_db
-from models import User, Event, EventAttendance, PublicProfile, UserBlock, FriendRequest
+from models import User, Event, EventAttendance, PublicProfile, UserBlock, FriendRequest, ScheduledEvent
 
 router = APIRouter(tags=['community'])
 
@@ -90,11 +90,28 @@ def attendees(event_id: int, user: User = Depends(get_current_user), db: Session
     event = db.get(Event, event_id)
     if not event or event.status != 'approved':
         raise HTTPException(404, 'Event not found')
-    count = db.scalar(select(func.count()).select_from(EventAttendance).where(EventAttendance.event_id == event_id))
-    records = db.scalars(select(EventAttendance).where(EventAttendance.event_id == event_id, EventAttendance.visible.is_(True))).all()
-    people = [public_profile(db, r.user_id) for r in records if not blocked(db, user.id, r.user_id) and
-              (r.user_id == user.id or (db.get(PublicProfile, r.user_id) and db.get(PublicProfile, r.user_id).discoverable))]
-    return {'event_id': event_id, 'going_count': count, 'visible_attendees': people}
+    scheduled = set(db.scalars(select(ScheduledEvent.user_id).where(ScheduledEvent.event_id == event_id)))
+    ids = scheduled
+    people = [public_profile(db, uid) for uid in sorted(ids) if uid != user.id and db.get(User, uid)
+              and are_friends(db, user.id, uid) and not blocked(db, user.id, uid)
+              ]
+    speaker = None
+    if event.speaker_id and db.get(User, event.speaker_id) and not blocked(db, user.id, event.speaker_id):
+        speaker = {'id': event.speaker_id, 'name': db.get(User, event.speaker_id).name,
+                   'can_message': bool(event.speaker_messages)}
+    return {'event_id': event_id, 'going_count': len(ids), 'visible_attendees': people, 'speaker': speaker, 'registration_url': event.registration_url}
+
+class SpeakerPreference(BaseModel):
+    enabled: bool
+
+@router.patch('/events/{event_id}/speaker-messaging')
+def speaker_preference(event_id: int, body: SpeakerPreference, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    event = db.get(Event, event_id)
+    if not event or event.speaker_id != user.id:
+        raise HTTPException(404, 'Speaker event not found')
+    event.speaker_messages = body.enabled
+    db.commit()
+    return {'enabled': body.enabled}
 
 @router.get('/events/{event_id}/networking')
 def networking(event_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
