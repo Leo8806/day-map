@@ -6,7 +6,7 @@ from sqlalchemy import select, func, or_
 from sqlalchemy.orm import Session
 from auth import get_current_user
 from database import get_db
-from models import User, Event, EventAttendance, PublicProfile, UserBlock
+from models import User, Event, EventAttendance, PublicProfile, UserBlock, FriendRequest
 
 router = APIRouter(tags=['community'])
 
@@ -26,7 +26,7 @@ def public_profile(db, user_id):
     profile = db.get(PublicProfile, user_id)
     return {'id': user.id, 'name': user.name, 'major': profile.major if profile else '',
             'graduation_year': profile.graduation_year if profile else None,
-            'bio': profile.bio if profile else '', 'interests': profile.interests if profile else ''}
+            'discoverable': bool(profile and profile.discoverable), 'bio': profile.bio if profile else '', 'interests': profile.interests if profile else ''}
 
 def blocked(db, a, b):
     return db.scalar(select(UserBlock.id).where(or_(
@@ -41,6 +41,8 @@ def update_profile(payload: ProfileInput, user: User = Depends(get_current_user)
         db.add(profile)
     for field, value in payload.model_dump().items():
         setattr(profile, field, value)
+    if not profile.discoverable:
+        hide_attendance(db, user.id)
     db.commit()
     return {**public_profile(db, user.id), 'discoverable': profile.discoverable}
 
@@ -50,7 +52,7 @@ def get_profile(user_id: int, user: User = Depends(get_current_user), db: Sessio
     if not target or blocked(db, user.id, user_id):
         raise HTTPException(404, 'Profile not available')
     profile = db.get(PublicProfile, user_id)
-    if user.id != user_id and (not profile or not profile.discoverable):
+    if user.id != user_id and not are_friends(db, user.id, user_id) and (not profile or not profile.discoverable):
         raise HTTPException(404, 'Profile not available')
     return public_profile(db, user_id)
 
@@ -100,7 +102,7 @@ def networking(event_id: int, user: User = Depends(get_current_user), db: Sessio
     if not event or event.status != 'approved':
         raise HTTPException(404, 'Event not found')
     own = db.scalar(select(EventAttendance).where(EventAttendance.event_id == event_id, EventAttendance.user_id == user.id))
-    if not own or not own.networking:
+    if not own or not own.networking or not (db.get(PublicProfile, user.id) and db.get(PublicProfile, user.id).discoverable):
         raise HTTPException(403, 'Opt in to event networking to see other participants')
     records = db.scalars(select(EventAttendance).where(EventAttendance.event_id == event_id, EventAttendance.networking.is_(True), EventAttendance.visible.is_(True))).all()
     return {'attendees': [public_profile(db, r.user_id) for r in records if r.user_id != user.id and
@@ -123,3 +125,59 @@ def unblock_user(user_id: int, user: User = Depends(get_current_user), db: Sessi
         db.delete(record)
         db.commit()
     return {'blocked': False}
+
+
+def are_friends(db, a, b):
+    return db.scalar(select(FriendRequest.id).where(FriendRequest.status == 'accepted', or_(
+        (FriendRequest.sender_id == a) & (FriendRequest.receiver_id == b),
+        (FriendRequest.sender_id == b) & (FriendRequest.receiver_id == a))).limit(1)) is not None
+
+
+def hide_attendance(db, uid):
+    for row in db.scalars(select(EventAttendance).where(EventAttendance.user_id == uid)):
+        row.visible = False
+        row.networking = False
+
+class PrivacyInput(BaseModel):
+    discoverable: bool
+
+@router.patch('/users/me/privacy')
+def privacy(body: PrivacyInput, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    profile = db.get(PublicProfile, user.id)
+    if profile is None:
+        profile = PublicProfile(user_id=user.id)
+        db.add(profile)
+    profile.discoverable = body.discoverable
+    if not body.discoverable:
+        hide_attendance(db, user.id)
+    db.commit()
+    return public_profile(db, user.id)
+
+@router.get('/social/people')
+def people(q: str = Query('', max_length=100), user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.scalars(select(User).join(PublicProfile, PublicProfile.user_id == User.id).where(
+        PublicProfile.discoverable.is_(True), User.id != user.id, User.name.ilike('%' + q + '%')).limit(100)).all()
+    return [public_profile(db, x.id) for x in rows if not blocked(db, user.id, x.id)]
+
+@router.get('/social/relationships')
+def relationships(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.scalars(select(FriendRequest).where(or_(FriendRequest.sender_id == user.id, FriendRequest.receiver_id == user.id))).all()
+    return [{'id': r.id, 'status': r.status, 'incoming': r.receiver_id == user.id,
+             'person': {'id': other, 'name': db.get(User, other).name}}
+            for r in rows if r.status in ('pending', 'accepted')
+            for other in [r.receiver_id if r.sender_id == user.id else r.sender_id]
+            if not blocked(db, user.id, other)]
+
+@router.delete('/friends/{other_id}')
+def remove_friend(other_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    for row in db.scalars(select(FriendRequest).where(or_(
+        (FriendRequest.sender_id == user.id) & (FriendRequest.receiver_id == other_id),
+        (FriendRequest.sender_id == other_id) & (FriendRequest.receiver_id == user.id)))):
+        db.delete(row)
+    db.commit()
+    return {'removed': True}
+
+@router.get('/events/{event_id}/my-rsvp')
+def my_rsvp(event_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = db.scalar(select(EventAttendance).where(EventAttendance.event_id == event_id, EventAttendance.user_id == user.id))
+    return {'going': row is not None, 'visible': bool(row and row.visible), 'networking': bool(row and row.networking)}

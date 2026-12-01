@@ -27,15 +27,8 @@ def allowed_to_connect(db: Session, a: int, b: int) -> bool:
             and_(FriendRequest.sender_id == b, FriendRequest.receiver_id == a))))
     if friends is not None:
         return True
-    # Both participants must explicitly opt into networking at the same event.
-    p1, p2 = db.get(PublicProfile, a), db.get(PublicProfile, b)
-    if not p1 or not p2 or not p1.discoverable or not p2.discoverable:
-        return False
-    a_events = select(EventAttendance.event_id).where(EventAttendance.user_id == a,
-        EventAttendance.visible.is_(True), EventAttendance.networking.is_(True))
-    return db.scalar(select(EventAttendance.id).where(EventAttendance.user_id == b,
-        EventAttendance.visible.is_(True), EventAttendance.networking.is_(True),
-        EventAttendance.event_id.in_(a_events)).limit(1)) is not None
+    target = db.get(PublicProfile, b)
+    return bool(target and target.discoverable)
 
 
 def participant(db: Session, conversation_id: int, user_id: int) -> DirectConversation:
@@ -55,7 +48,7 @@ def conversation_data(c: DirectConversation, me: int) -> dict:
 @router.post('/conversations', status_code=201)
 def start(body: StartConversation, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if not allowed_to_connect(db, user.id, body.recipient_id):
-        raise HTTPException(403, 'You must be friends or mutually opted in to the same event networking')
+        raise HTTPException(403, 'Recipient must be public or an accepted friend')
     low, high = sorted((user.id, body.recipient_id))
     c = db.scalar(select(DirectConversation).where(DirectConversation.user_low_id == low,
                                                     DirectConversation.user_high_id == high))

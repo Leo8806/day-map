@@ -12,12 +12,14 @@ export function FixConflictSheet({
   eventTitle,
   onClose,
   onSwapped,
+  onKeep,
 }: {
   visible: boolean;
   eventId: number | null;
   eventTitle: string;
   onClose: () => void;
   onSwapped: () => void;
+  onKeep: () => void;
 }) {
   const day = useDay();
   const [options, setOptions] = useState<DiscoveryEvent[]>([]);
@@ -35,6 +37,7 @@ export function FixConflictSheet({
     setLoading(true);
     setError(null);
     setOptions([]);
+    setCanOverride(false);
     discoveryApi
       .alternatives(eventId)
       .then((rows) => {
@@ -112,9 +115,11 @@ export function FixConflictSheet({
             </Pressable>
           ))}
 
-          <Pressable onPress={() => void swap()} disabled={busy || selected == null} style={styles.swap}>
+          {selected && <Pressable onPress={() => void swap()} disabled={busy || selected == null} style={styles.swap}>
             {busy ? <ActivityIndicator color={colors.white} /> : <Text style={styles.swapText}>Swap in {selected?.title ?? 'an event'}</Text>}
-          </Pressable>
+          </Pressable>}
+          <Pressable disabled={busy} onPress={onKeep} style={[styles.swap,{backgroundColor:colors.green}]}><Text style={styles.swapText}>Keep event · Override conflict</Text></Pressable>
+          <Pressable disabled={busy} onPress={async()=>{if(eventId==null)return;setBusy(true);try{await day.remove(eventId);onClose();}catch(e){setError(String(e));}finally{setBusy(false);}}} style={[styles.swap,{backgroundColor:colors.danger}]}><Text style={styles.swapText}>Remove event</Text></Pressable>
           {canOverride ? (
             <Pressable onPress={() => void swap(true)} disabled={busy} style={styles.override}>
               <Text style={styles.overrideText}>Swap anyway</Text>

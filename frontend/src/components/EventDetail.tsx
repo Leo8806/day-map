@@ -1,7 +1,8 @@
+import { SocialPanel } from './SocialPanel';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { ApiError, discoveryApi, type DiscoveryEvent } from '../api';
+import { type DiscoveryEvent } from '../api';
 import { fitLabel, useDay } from '../day';
 import { colors } from '../theme';
 import { campusRange } from '../time';
@@ -23,7 +24,6 @@ export function EventDetail({
   const event = day.events.find((item) => String(item.event_id) === eventId);
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState<string | null>(null);
-  const [alternatives, setAlternatives] = useState<DiscoveryEvent[]>([]);
   if (!event) return null;
   const emptyFit = day.isEmptyDay;
   const label = emptyFit ? 'fits' : fitLabel(event);
@@ -64,16 +64,11 @@ export function EventDetail({
 
         <Text style={styles.section}>ABOUT THIS EVENT</Text>
         <Text style={styles.about}>{event.description}</Text>
+        <SocialPanel key={event.event_id} eventId={event.event_id} />
       </ScrollView>
 
       <View style={styles.footer}>
         {conflict ? <Text style={styles.conflict}>{conflict}</Text> : null}
-        {alternatives.map((option) => (
-          <Pressable key={option.event_id} onPress={() => void save(option.event_id)} style={styles.alt}>
-            <Text style={styles.altTitle}>{option.title}</Text>
-            <Text style={styles.altMeta}>{fitLabel(option)}</Text>
-          </Pressable>
-        ))}
         {added ? (
           <View style={styles.added}>
             <Text style={styles.addedText}>✓  Added to your day</Text>
@@ -83,24 +78,12 @@ export function EventDetail({
           </View>
         ) : (
           <>
-            {conflict ? (
-              <Pressable onPress={() => void loadAlternatives()}>
-                <Text style={styles.find}>Find alternatives</Text>
-              </Pressable>
-            ) : null}
             <Pressable
-              onPress={() => {
-                const blocked = !conflict && !day.isEmptyDay && (event.feasibility === 'wont_make_it' || event.feasibility === 'unknown');
-                if (blocked) {
-                  setConflict('Scheduling conflict');
-                  return;
-                }
-                void save(event.event_id, Boolean(conflict));
-              }}
+              onPress={() => void save(event.event_id)}
               disabled={busy}
               style={styles.add}
             >
-              {busy ? <ActivityIndicator color={colors.white} /> : <Text style={styles.addText}>{conflict ? 'Add anyway' : 'Add to my day'}</Text>}
+              {busy ? <ActivityIndicator color={colors.white} /> : <Text style={styles.addText}>Add to my day</Text>}
             </Pressable>
           </>
         )}
@@ -108,27 +91,20 @@ export function EventDetail({
     </View>
   );
 
-  async function save(id: number, override = false) {
+  async function save(id: number) {
     setBusy(true);
     try {
-      await day.add(id, override);
+      await day.add(id, true);
       setConflict(null);
-      setAlternatives([]);
       onAdd();
     } catch (error) {
-      setConflict(error instanceof ApiError && error.status === 409 ? 'Scheduling conflict' : error instanceof Error ? error.message : 'Could not add this event');
+      setConflict(error instanceof Error ? error.message : 'Could not add this event');
     } finally {
       setBusy(false);
     }
   }
 
-  async function loadAlternatives() {
-    try {
-      setAlternatives(await discoveryApi.alternatives(event!.event_id));
-    } catch (error) {
-      setConflict(error instanceof ApiError ? error.message : 'Could not load alternatives');
-    }
-  }
+
 }
 
 function fitSentence(event: DiscoveryEvent) {

@@ -17,7 +17,10 @@ export function MyDayScreen({ onBrowse }: { onBrowse: () => void }) {
   const day = useDay();
   const [fixingId, setFixingId] = useState<number | null>(null);
   const [settled, setSettled] = useState(false);
+  const [kept,setKept]=useState<string[]>([]);
+  const signature=JSON.stringify(day.schedule.map(i=>[i.source,i.id,i.start_time,i.end_time]));
   const conflicts = day.schedule.filter(isConflict);
+  const actionable=conflicts.filter(i=>i.source==='daymap'&&!kept.includes(signature+':'+i.id));
   const fixing = day.schedule.find((item) => item.source === 'daymap' && item.id === fixingId) ?? null;
 
   useEffect(() => {
@@ -82,11 +85,11 @@ export function MyDayScreen({ onBrowse }: { onBrowse: () => void }) {
 
       {conflicts.length > 0 ? (
         <View style={styles.banner}>
-          <Text style={styles.bannerText}>{conflictSummary(conflicts)}</Text>
-          {conflicts.some((item) => item.source === 'daymap') ? (
+          <Text style={styles.bannerText}>{conflictSummary(conflicts)}{actionable.length===0 ? " · Kept as scheduled" : ""}</Text>
+          {actionable.length > 0 ? (
             <Pressable
               style={styles.fix}
-              onPress={() => setFixingId(conflicts.find((item) => item.source === 'daymap')?.id ?? null)}
+              onPress={() => setFixingId(actionable[0]?.id ?? null)}
             >
               <Text style={styles.fixText}>Fix it →</Text>
             </Pressable>
@@ -103,6 +106,7 @@ export function MyDayScreen({ onBrowse }: { onBrowse: () => void }) {
         eventId={fixing?.id ?? null}
         eventTitle={fixing?.title ?? ''}
         onClose={() => setFixingId(null)}
+        onKeep={()=>{if(fixingId!=null)setKept(old=>[...old,signature+':'+fixingId]);setFixingId(null);}}
         onSwapped={() => {
           setFixingId(null);
           setSettled(true);

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { ApiError, discoveryApi, type DiscoveryEvent } from '../api';
+import { type DiscoveryEvent } from '../api';
 import { campusBuildingId, type Building } from '../data';
 import { fitLabel, isOnSchedule, toneForFeasibility, useDay } from '../day';
 import { colors } from '../theme';
@@ -9,46 +9,35 @@ import { campusRange } from '../time';
 
 export function BuildingSheet({
   building,
+  events,
   onClose,
   onOpenEvent,
   onAdded,
 }: {
   building: Building | null;
+  events: DiscoveryEvent[];
   onClose: () => void;
   onOpenEvent: (eventId: string) => void;
   onAdded: () => void;
 }) {
   const day = useDay();
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [conflict, setConflict] = useState<{ id: number; message: string } | null>(null);
-  const [alternatives, setAlternatives] = useState<DiscoveryEvent[]>([]);
-  const listed = day.events
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const listed = events
     .filter((event) => campusBuildingId(event.building) === building?.id)
     .sort((a, b) => a.start_time.localeCompare(b.start_time));
   const countLabel = listed.length === 1 ? '1 event here' : `${listed.length} events here`;
 
-  async function addEvent(eventId: number, override = false) {
+  async function addEvent(eventId: number) {
     setBusyId(eventId);
     try {
-      await day.add(eventId, override);
-      setConflict(null);
-      setAlternatives([]);
+      await day.add(eventId, true);
+      setErrorMessage(null);
       onAdded();
     } catch (error) {
-      setConflict({ id: eventId, message: conflictMessage(error) });
+      setErrorMessage(error instanceof Error ? error.message : "Could not add this event");
     } finally {
       setBusyId(null);
-    }
-  }
-
-  async function showAlternatives(eventId: number) {
-    try {
-      setAlternatives(await discoveryApi.alternatives(eventId));
-    } catch (error) {
-      setConflict({
-        id: eventId,
-        message: error instanceof ApiError ? error.message : 'Could not load alternatives',
-      });
     }
   }
 
@@ -75,36 +64,10 @@ export function BuildingSheet({
               added={isOnSchedule(day.schedule, event.event_id)}
               busy={busyId === event.event_id}
               onPress={() => onOpenEvent(String(event.event_id))}
-              onAdd={() => {
-                const blocked = !day.isEmptyDay && (event.feasibility === 'wont_make_it' || event.feasibility === 'unknown');
-                if (blocked) {
-                  setConflict({ id: event.event_id, message: 'Scheduling conflict' });
-                  setAlternatives([]);
-                  return;
-                }
-                void addEvent(event.event_id);
-              }}
+              onAdd={() => void addEvent(event.event_id)}
             />
           ))}
-          {conflict ? (
-            <View style={styles.conflict}>
-              <Text style={styles.conflictText}>{conflict.message}</Text>
-              <View style={styles.conflictActions}>
-                <Pressable onPress={() => void showAlternatives(conflict.id)}>
-                  <Text style={styles.conflictLink}>Find alternatives</Text>
-                </Pressable>
-                <Pressable onPress={() => void addEvent(conflict.id, true)} style={styles.anyway}>
-                  <Text style={styles.anywayText}>Add anyway</Text>
-                </Pressable>
-              </View>
-              {alternatives.map((option) => (
-                <Pressable key={option.event_id} onPress={() => void addEvent(option.event_id)} style={styles.alt}>
-                  <Text style={styles.altTitle}>{option.title}</Text>
-                  <Text style={styles.altMeta}>{fitLabel(option)}</Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : null}
+          {errorMessage ? <Text style={styles.conflictText}>{errorMessage}</Text> : null}
           <Text style={styles.note}>
             {day.isEmptyDay
               ? "Add one to start your day. We'll check the walk to anything you add after it."
@@ -114,11 +77,6 @@ export function BuildingSheet({
       </View>
     </Modal>
   );
-}
-
-function conflictMessage(error: unknown) {
-  if (error instanceof ApiError && error.status === 409) return 'Scheduling conflict';
-  return error instanceof Error ? error.message : 'Could not add this event';
 }
 
 function EventRow({
@@ -147,11 +105,11 @@ function EventRow({
         <Text style={styles.time}>{[floor, event.category].filter(Boolean).join(' · ')}</Text>
         {emptyDay ? null : <FitPill fit={toneForFeasibility(event.feasibility)} label={fitLabel(event)} />}
       </Pressable>
-      <Pressable onPress={onAdd} disabled={busy || added} style={[styles.plus, added || !reachable ? styles.plusOff : styles.plusOn]}>
+      <Pressable onPress={onAdd} disabled={busy || added} style={[styles.plus, added ? styles.plusOff : styles.plusOn]}>
         {busy ? (
           <ActivityIndicator color={colors.white} />
         ) : (
-          <Text style={[styles.plusMark, added || !reachable ? styles.plusMarkOff : styles.plusMarkOn]}>{added ? '✓' : '+'}</Text>
+          <Text style={[styles.plusMark, added ? styles.plusMarkOff : styles.plusMarkOn]}>{added ? '✓' : '+'}</Text>
         )}
       </Pressable>
     </View>

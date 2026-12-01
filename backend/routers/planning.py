@@ -17,6 +17,8 @@ from models import (User, Event, ScheduledEvent, CalendarCommitment, Building,
 from schemas import (ScheduleAddInput, ScheduleCheckInput, CommitmentInput,
                      TravelPreferencesInput, BuildingInput)
 
+from routers.community import blocked
+
 router = APIRouter(tags=["planning"])
 
 
@@ -321,12 +323,14 @@ def user_search(q: str = Query(min_length=2, max_length=100), user: User = Depen
 
 @router.post("/friends/requests/{receiver_id}", status_code=201)
 def request_friend(receiver_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if receiver_id == user.id or not db.get(User, receiver_id):
+    if receiver_id == user.id or not db.get(User, receiver_id) or blocked(db, user.id, receiver_id):
         raise HTTPException(400, "Invalid friend")
     existing = db.scalar(select(FriendRequest).where(or_(
         (FriendRequest.sender_id == user.id) & (FriendRequest.receiver_id == receiver_id),
         (FriendRequest.sender_id == receiver_id) & (FriendRequest.receiver_id == user.id))))
-    if existing:
+    if existing and existing.status == "declined":
+        db.delete(existing); db.flush()
+    elif existing:
         raise HTTPException(409, "Friend request or friendship already exists")
     row = FriendRequest(sender_id=user.id, receiver_id=receiver_id, status="pending")
     db.add(row); db.commit(); db.refresh(row)
@@ -336,7 +340,7 @@ def request_friend(receiver_id: int, user: User = Depends(get_current_user), db:
 @router.get("/friends/requests")
 def pending_requests(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     rows = db.scalars(select(FriendRequest).where(FriendRequest.receiver_id == user.id, FriendRequest.status == "pending")).all()
-    return [{"id": r.id, "sender_id": r.sender_id, "sender_name": db.get(User, r.sender_id).name} for r in rows]
+    return [{"id": r.id, "sender_id": r.sender_id, "sender_name": db.get(User, r.sender_id).name} for r in rows if not blocked(db, user.id, r.sender_id)]
 
 
 @router.post("/friends/requests/{request_id}/accept")
@@ -344,6 +348,8 @@ def accept_request(request_id: int, user: User = Depends(get_current_user), db: 
     row = db.get(FriendRequest, request_id)
     if row is None or row.receiver_id != user.id or row.status != "pending":
         raise HTTPException(404, "Pending friend request not found")
+    if blocked(db, user.id, row.sender_id):
+        raise HTTPException(403, "Connection unavailable")
     row.status = "accepted"; db.commit()
     return {"message": "Friend request accepted"}
 
@@ -361,7 +367,7 @@ def decline_request(request_id: int, user: User = Depends(get_current_user), db:
 def list_friends(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     rows = db.scalars(select(FriendRequest).where(FriendRequest.status == "accepted", or_(FriendRequest.sender_id == user.id, FriendRequest.receiver_id == user.id))).all()
     friends = [db.get(User, r.receiver_id if r.sender_id == user.id else r.sender_id) for r in rows]
-    return [{"id": x.id, "name": x.name} for x in friends if x]
+    return [{"id": x.id, "name": x.name} for x in friends if x and not blocked(db, user.id, x.id)]
 
 @router.get('/routes/estimate')
 def estimate_route(origin_building_id: int, destination_building_id: int,

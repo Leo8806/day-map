@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { categories, type Category } from '../data';
@@ -6,12 +6,13 @@ import { useDay } from '../day';
 import { colors } from '../theme';
 import { campusHour } from '../time';
 
-const DAY_START = 8;
-const DAY_END = 21;
+const DAY_START = 0;
+const DAY_END = 24;
 
 export function FiltersSheet({
   visible,
   category,
+  reachableOnly,
   startHour,
   endHour,
   onCategory,
@@ -21,6 +22,7 @@ export function FiltersSheet({
 }: {
   visible: boolean;
   category: Category | null;
+  reachableOnly: boolean;
   startHour: number;
   endHour: number;
   onCategory: (category: Category | null) => void;
@@ -32,7 +34,8 @@ export function FiltersSheet({
   const count = day.events.filter((event) => {
     const inCategory = category == null || event.category === category;
     const hour = campusHour(event.start_time);
-    return inCategory && hour >= startHour && hour < endHour;
+    return inCategory && hour >= startHour && hour < endHour &&
+      (!reachableOnly || day.isEmptyDay || event.feasibility === "fits" || event.feasibility === "tight");
   }).length;
 
   return (
@@ -93,34 +96,40 @@ function RangeSlider({
   endHour: number;
   onChange: (startHour: number, endHour: number) => void;
 }) {
-  const [width, setWidth] = useState(1);
-
-  function move(x: number) {
-    const ratio = Math.min(1, Math.max(0, x / width));
-    const hour = Math.round(DAY_START + ratio * (DAY_END - DAY_START));
-    if (Math.abs(hour - startHour) <= Math.abs(hour - endHour)) {
-      onChange(Math.min(hour, endHour - 1), endHour);
-    } else {
-      onChange(startHour, Math.max(hour, startHour + 1));
-    }
+  const [width, setWidth] = useState(20);
+  const drag = useRef<{ handle: 'start' | 'end'; origin: number; x: number } | null>(null);
+  const usable = Math.max(1, width - 20);
+  const position = (hour: number) => 10 + usable * (hour - DAY_START) / (DAY_END - DAY_START);
+  const hourAt = (x: number) => Math.max(DAY_START, Math.min(DAY_END, Math.round(((x - 10) / usable * (DAY_END - DAY_START) + DAY_START) * 4) / 4));
+  function move(x: number, handle: 'start' | 'end') {
+    const hour = hourAt(x);
+    if (handle === 'start') onChange(Math.min(hour, endHour - 0.25), endHour);
+    else onChange(startHour, Math.max(hour, startHour + 0.25));
   }
-
-  const startPct = ((startHour - DAY_START) / (DAY_END - DAY_START)) * 100;
-  const endPct = ((endHour - DAY_START) / (DAY_END - DAY_START)) * 100;
-
   return (
-    <View
-      style={styles.slider}
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-      onStartShouldSetResponder={() => true}
-      onMoveShouldSetResponder={() => true}
-      onResponderGrant={(event) => move(event.nativeEvent.locationX)}
-      onResponderMove={(event) => move(event.nativeEvent.locationX)}
-    >
-      <View style={styles.track} />
-      <View style={[styles.fill, { left: `${startPct}%`, width: `${endPct - startPct}%` }]} />
-      <View style={[styles.knob, { left: `${startPct}%` }]} />
-      <View style={[styles.knob, { left: `${endPct}%` }]} />
+    <View style={styles.slider}>
+      <View style={{ height: 34 }}
+        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+        onStartShouldSetResponder={() => true}
+        onResponderGrant={(event) => {
+          const x = event.nativeEvent.locationX;
+          const handle = Math.abs(x - position(startHour)) <= Math.abs(x - position(endHour)) ? 'start' : 'end';
+          drag.current = { handle, origin: event.nativeEvent.pageX, x };
+          move(x, handle);
+        }}
+        onResponderMove={(event) => {
+          const active = drag.current;
+          if (active) move(active.x + event.nativeEvent.pageX - active.origin, active.handle);
+        }}
+        onResponderRelease={() => { drag.current = null; }}
+        onResponderTerminate={() => { drag.current = null; }}>
+        <View pointerEvents="none" style={{ flex: 1, justifyContent: 'center' }}>
+          <View style={[styles.track, { marginHorizontal: 10 }]} />
+          <View style={[styles.fill, { top: 15.5, left: position(startHour), width: position(endHour) - position(startHour) }]} />
+          <View style={[styles.knob, { top: 7, left: position(startHour) }]} />
+          <View style={[styles.knob, { top: 7, left: position(endHour) }]} />
+        </View>
+      </View>
       <View style={styles.scale}>
         <Text style={styles.scaleText}>{formatHour(DAY_START)}</Text>
         <Text style={styles.scaleText}>{formatHour(DAY_END)}</Text>
@@ -130,9 +139,10 @@ function RangeSlider({
 }
 
 function formatHour(hour: number) {
-  const suffix = hour >= 12 ? 'PM' : 'AM';
-  const face = hour % 12 === 0 ? 12 : hour % 12;
-  return `${face} ${suffix}`;
+  if (hour === 24) return '12 AM (next day)';
+  const whole = Math.floor(hour);
+  const minute = Math.round((hour - whole) * 60);
+  return `${whole % 12 || 12}${minute ? ':' + String(minute).padStart(2, '0') : ''} ${whole >= 12 ? 'PM' : 'AM'}`;
 }
 
 const styles = StyleSheet.create({
@@ -169,7 +179,7 @@ const styles = StyleSheet.create({
   pillText: { color: colors.ink },
   pillTextOn: { color: colors.white },
   range: { marginTop: 6, fontSize: 28, color: colors.ink, fontFamily: 'Georgia' },
-  slider: { marginTop: 16, height: 54, justifyContent: 'center' },
+  slider: { marginTop: 16, height: 54 },
   track: { height: 3, backgroundColor: colors.line, borderRadius: 2 },
   fill: { position: 'absolute', top: 25, height: 3, backgroundColor: colors.orange },
   knob: {

@@ -1,3 +1,4 @@
+import { SocialPanel } from './SocialPanel';
 import { useEffect } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -122,6 +123,7 @@ export function ProfileScreen({ onCreateEvent }: { onCreateEvent: () => void }) 
         </>
       ) : null}
 
+      <SocialPanel />
       <EventSubmissions onCreateEvent={onCreateEvent} />
 
       <Pressable onPress={signOut} style={styles.signOut}>

@@ -42,11 +42,11 @@ function buildingTone(events: DiscoveryEvent[], reachableOnly: boolean): Tone {
   if (shown.length === 0) return 'muted';
   if (shown.some((event) => event.feasibility === 'fits')) return 'green';
   if (shown.some((event) => event.feasibility === 'tight')) return 'tight';
-  return 'muted';
+  return 'plain';
 }
 
 export function MapScreen() {
-  const [reachableOnly, setReachableOnly] = useState(true);
+  const [reachableOnly, setReachableOnly] = useState(false);
   const [category, setCategory] = useState<Category | null>(null);
   const [startHour, setStartHour] = useState(0);
   const [endHour, setEndHour] = useState(24);
@@ -66,7 +66,8 @@ export function MapScreen() {
   const selectedBuilding = buildings.find((building) => building.id === selectedId) ?? null;
 
   const visibleEvents = day.events.filter(
-    (event) => categoryMatch(category, event.category) && inWindow(event, startHour, endHour),
+    (event) => categoryMatch(category, event.category) && inWindow(event, startHour, endHour) &&
+      (!reachableOnly || day.isEmptyDay || event.feasibility === 'fits' || event.feasibility === 'tight'),
   );
   const atBuilding = (id: string) => visibleEvents.filter((event) => campusBuildingId(event.building) === id);
   const others = visibleEvents.filter((event) => campusBuildingId(event.building) == null);
@@ -170,7 +171,7 @@ export function MapScreen() {
           ) : (
             <View style={styles.freeCopy}>
               <Text style={styles.freeLabel}>YOUR DAY</Text>
-              <Text style={styles.freeTitle}>All done for today</Text>
+              <Text style={styles.freeTitle}>Browse more events</Text>
             </View>
           )}
         </Pressable>
@@ -324,6 +325,7 @@ export function MapScreen() {
       </View>
       <BuildingSheet
         building={creating || eventId || searching || tab !== 'map' || filtersOpen ? null : selectedBuilding}
+        events={visibleEvents}
         onClose={() => setSelectedId(null)}
         onOpenEvent={setEventId}
         onAdded={() => {
@@ -334,6 +336,7 @@ export function MapScreen() {
       <FiltersSheet
         visible={filtersOpen && tab === 'map' && !searching && !eventId}
         category={category}
+        reachableOnly={reachableOnly}
         startHour={startHour}
         endHour={endHour}
         onCategory={setCategory}
