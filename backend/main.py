@@ -225,23 +225,27 @@ def create_event(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    event = Event(
-        title=event_data.title,
-        description=event_data.description,
-        location=event_data.location,
-        start_time=to_utc_naive(event_data.start_time),
-        end_time=to_utc_naive(event_data.end_time),
-        category=event_data.category,
-        created_by=current_user.id,
-        speaker_id=current_user.id if event_data.speaker_messages else None,
-        speaker_messages=event_data.speaker_messages,
-        registration_url=event_data.registration_url,
-        # Admins are the moderators, so their own events skip the approval queue.
-        status="approved" if current_user.is_admin else "pending",
-    )
-
-    db.add(event)
+    events = []
+    for start, end in event_data.occurrences():
+        event = Event(
+            title=event_data.title,
+            description=event_data.description,
+            location=event_data.location,
+            start_time=to_utc_naive(start),
+            end_time=to_utc_naive(end),
+            category=event_data.category,
+            created_by=current_user.id,
+            speaker_id=current_user.id if event_data.speaker_messages else None,
+            speaker_messages=event_data.speaker_messages,
+            registration_url=event_data.registration_url,
+            # Admins are the moderators, so their own events skip the approval queue.
+            status="approved" if current_user.is_admin else "pending",
+        )
+    
+        events.append(event)
+    db.add_all(events)
     db.commit()
+    event = events[0]
     db.refresh(event)
 
     return event

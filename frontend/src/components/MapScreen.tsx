@@ -135,7 +135,7 @@ export function MapScreen() {
           <View style={styles.titleRow}>
             <Text style={styles.title}>Map</Text>
             <Pressable onPress={() => setSearching(true)} style={styles.search}>
-              <Text style={styles.searchMark}>⌕</Text>
+              <Ionicons name="search" size={20} color={colors.ink}/>
             </Pressable>
             <Pressable
               onPress={() => setCreating(true)}
@@ -148,6 +148,7 @@ export function MapScreen() {
           <Text style={styles.wordmark}>DAY MAP</Text>
         </View>
 
+        <Pressable accessibilityRole="button" onPress={()=>setSearching(true)} style={{flexDirection:'row',alignItems:'center',gap:10,padding:12,borderWidth:1,borderColor:colors.line,borderRadius:12,backgroundColor:colors.white,marginBottom:12}}><Ionicons name="search" size={20} color={colors.muted}/><Text style={{color:colors.muted}}>Search events, locations, categories</Text></Pressable>
         <Pressable style={styles.freeCard} onPress={() => setFiltersOpen(true)}>
           {day.isEmptyDay ? (
             <>

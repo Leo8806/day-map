@@ -1,3 +1,4 @@
+import { RepeatFields, noRepeat, type Repeat } from './RepeatFields';
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { Modal, TextInput, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -18,6 +19,8 @@ const steps = [
 export function MyDayScreen({ onBrowse }: { onBrowse: () => void }) {
   const day = useDay();
   const [adding,setAdding]=useState(false);
+  const [editing,setEditing]=useState<number|null>(null);
+  const [repeat,setRepeat]=useState<Repeat>(noRepeat);
   const [title,setTitle]=useState(''); const [place,setPlace]=useState('');
   const p=campusParts(new Date());
   const [date,setDate]=useState(`${p.year}-${p.month}-${p.day}`);
@@ -27,11 +30,11 @@ export function MyDayScreen({ onBrowse }: { onBrowse: () => void }) {
   async function save(){
     setSaving(true);setError('');
     try {
-      const st=parseClock(start), en=parseClock(end), chosen=dates.find(d=>dateKey(d)===date);
+      const st=parseClock(start), en=parseClock(end), chosen=/^\d{4}-\d{2}-\d{2}$/.test(date)?{year:+date.slice(0,4),month:+date.slice(5,7),day:+date.slice(8,10)}:null;
       if(!title.trim()||!chosen||st===null||en===null)throw new Error('Enter a title and valid times.');
       const a=new Date(campusWallClockStamp(chosen,st)), b=new Date(campusWallClockStamp(chosen,en));
       if(!(b>a))throw new Error('End must be after start.');
-      await api('/calendar/commitments',{method:'POST',body:{title:title.trim(),location:place.trim(),start_time:a.toISOString(),end_time:b.toISOString()}});
+      await api(editing===null?'/calendar/commitments':`/calendar/commitments/${editing}`,{method:editing===null?'POST':'PUT',body:{...(editing===null?repeat:noRepeat),title:title.trim(),location:place.trim(),start_time:a.toISOString(),end_time:b.toISOString()}});
       await day.refresh();setAdding(false);setTitle('');setPlace('');
     }catch(e){setError(String(e));}finally{setSaving(false);}
   }
@@ -52,17 +55,18 @@ export function MyDayScreen({ onBrowse }: { onBrowse: () => void }) {
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <Text style={styles.title}>My day</Text>
-          <Pressable accessibilityLabel="Add personal commitment" onPress={()=>{setError('');setAdding(true)}} style={{backgroundColor:colors.orange,borderRadius:22,width:44,height:44,alignItems:'center',justifyContent:'center'}}><Ionicons name="add" size={28} color={colors.white}/></Pressable>
+          <Pressable accessibilityLabel="Add personal commitment" onPress={()=>{setError('');setEditing(null);setRepeat(noRepeat);setTitle('');setPlace('');setDate(dateKey(dates[0]));setStart('2:00 PM');setEnd('3:00 PM');setAdding(true)}} style={{backgroundColor:colors.orange,borderRadius:22,width:44,height:44,alignItems:'center',justifyContent:'center'}}><Ionicons name="add" size={28} color={colors.white}/></Pressable>
         </View>
         <Modal visible={adding} transparent animationType="fade" onRequestClose={()=>setAdding(false)}>
           <View style={{flex:1,backgroundColor:'#0006',justifyContent:'center',padding:20}}><ScrollView keyboardShouldPersistTaps="handled" style={{flexGrow:0}} contentContainerStyle={{alignItems:'center'}}><View style={{width:'100%',maxWidth:440,padding:20,gap:14,backgroundColor:colors.white,borderRadius:20}}>
-          <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between'}}><Text style={styles.cardTitle}>Add to My Day</Text><Pressable accessibilityLabel="Close" onPress={()=>setAdding(false)}><Ionicons name="close" size={24} color={colors.ink}/></Pressable></View>
+          <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between'}}><Text style={styles.cardTitle}>{editing===null?"Add to My Day":"Edit commitment"}</Text><Pressable accessibilityLabel="Close" onPress={()=>setAdding(false)}><Ionicons name="close" size={24} color={colors.ink}/></Pressable></View>
           <TextInput accessibilityLabel="Event title" placeholder="Event title" value={title} onChangeText={setTitle} style={commitInput}/>
           <TextInput accessibilityLabel="Location" placeholder="Location (optional)" value={place} onChangeText={setPlace} style={commitInput}/>
-          <Text style={styles.note}>Day</Text><View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{dates.map((d,i)=><Pressable key={dateKey(d)} onPress={()=>setDate(dateKey(d))} style={{padding:9,borderRadius:16,backgroundColor:date===dateKey(d)?colors.orange:colors.bg}}><Text style={{color:date===dateKey(d)?colors.white:colors.ink}}>{campusDateLabel(d,i)}</Text></Pressable>)}</View>
+          <Text style={styles.note}>Day · {date}</Text><View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{dates.map((d,i)=><Pressable key={dateKey(d)} onPress={()=>setDate(dateKey(d))} style={{padding:9,borderRadius:16,backgroundColor:date===dateKey(d)?colors.orange:colors.bg}}><Text style={{color:date===dateKey(d)?colors.white:colors.ink}}>{campusDateLabel(d,i)}</Text></Pressable>)}</View>
           <View style={{flexDirection:'row',gap:12}}>{([{label:'Starts',value:start,set:setStart},{label:'Ends',value:end,set:setEnd}]).map(f=><View key={f.label} style={{flex:1,gap:5}}><Text style={styles.note}>{f.label}</Text><TextInput accessibilityLabel={f.label} value={f.value} onChangeText={f.set} placeholder="2:00 PM" style={commitInput}/></View>)}</View>
+          {editing===null&&<RepeatFields value={repeat} onChange={setRepeat}/>}
           {error?<Text style={{color:colors.danger}}>{error}</Text>:null}
-          <Pressable disabled={saving} onPress={()=>void save()} style={styles.browse}><Text style={styles.browseText}>{saving?'Saving…':'Add to schedule'}</Text></Pressable>
+          <Pressable disabled={saving} onPress={()=>void save()} style={styles.browse}><Text style={styles.browseText}>{saving?'Saving…':editing===null?'Add to schedule':'Save changes'}</Text></Pressable>
           </View></ScrollView></View>
         </Modal>{!adding&&error?<Text style={{color:colors.danger}}>{error}</Text>:null}
         <View style={styles.subhead}>
@@ -98,6 +102,7 @@ export function MyDayScreen({ onBrowse }: { onBrowse: () => void }) {
               <DayCard
                 item={item}
                 previous={index > 0 ? day.schedule[index - 1] : null}
+                onEdit={item.source==='manual'?()=>{const d=campusParts(new Date(item.start_time));setEditing(item.id);setTitle(item.title);setPlace(item.location);setDate(`${d.year}-${d.month}-${d.day}`);setStart(campusClock(item.start_time));setEnd(campusClock(item.end_time));setError('');setAdding(true)}:undefined}
                 onRemove={item.source === 'daymap' ? () => void day.remove(item.id) : item.source === 'manual' ? () => void api(`/calendar/commitments/${item.id}`,{method:'DELETE'}).then(day.refresh).catch(e=>setError(String(e))) : undefined}
               />
             </View>
@@ -188,10 +193,12 @@ function DayCard({
   item,
   previous,
   onRemove,
+  onEdit,
 }: {
   item: ScheduleItem;
   previous: ScheduleItem | null;
   onRemove?: () => void;
+  onEdit?: () => void;
 }) {
   const overlap = item.conflicts.warnings.find((warning) => warning.type === 'time_overlap');
   const spare = item.travel_from_previous?.spare_minutes;
@@ -214,6 +221,7 @@ function DayCard({
           <Text style={styles.conflictNote}>Overlaps {overlap.with} by {Math.round(overlap.minutes)} min</Text>
         ) : null}
         {arrive ? <Text style={styles.conflictNote}>Won't make it — you'd arrive at {arrive}</Text> : null}
+        {onEdit ? <Pressable onPress={onEdit}><Text style={{color:colors.orange,fontWeight:"600"}}>Edit</Text></Pressable>:null}
         {onRemove ? (
           <Pressable onPress={onRemove}>
             <Text style={styles.remove}>Remove</Text>

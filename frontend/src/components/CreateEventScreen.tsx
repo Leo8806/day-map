@@ -1,3 +1,4 @@
+import { RepeatFields, noRepeat, type Repeat } from './RepeatFields';
 import { useEffect, useMemo, useState, type ComponentProps } from 'react';
 import {
   ActivityIndicator,
@@ -27,6 +28,7 @@ export function CreateEventScreen({ onClose, onViewMap }: { onClose: () => void;
   const dates = useMemo(() => upcomingCampusDates(DAYS_AHEAD), []);
 
   const [buildings, setBuildings] = useState<CampusBuilding[] | null>(null);
+  const [repeat,setRepeat]=useState<Repeat>(noRepeat);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [registrationUrl, setRegistrationUrl] = useState('');
@@ -79,6 +81,7 @@ export function CreateEventScreen({ onClose, onViewMap }: { onClose: () => void;
       const venue=building==='Other location'?customLocation.trim():building!;
       const location = room.trim() ? `${venue}, ${room.trim()}` : venue;
       const event = await eventsApi.create({
+        ...repeat,
         title: title.trim(),
         description: description.trim(),
         speaker_messages: speakerMessages,
@@ -124,6 +127,7 @@ export function CreateEventScreen({ onClose, onViewMap }: { onClose: () => void;
           secondary={live && today}
           onPress={() => {
             setCreated(null);
+            setRepeat(noRepeat);
             setTitle('');
             setDescription('');
             setRoom('');
@@ -188,6 +192,7 @@ export function CreateEventScreen({ onClose, onViewMap }: { onClose: () => void;
           </View>
         </View>
         <Text style={styles.hint}>Philadelphia time.</Text>
+        <RepeatFields value={repeat} onChange={setRepeat}/>
 
         <Field
           label="DESCRIPTION"

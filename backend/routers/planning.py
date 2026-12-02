@@ -294,9 +294,10 @@ def add_building(body: BuildingInput, admin: User = Depends(get_current_admin), 
 
 @router.post("/calendar/commitments", status_code=201)
 def add_commitment(body: CommitmentInput, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    c = CalendarCommitment(user_id=user.id, title=body.title, location=body.location,
-                           start_time=utc(body.start_time), end_time=utc(body.end_time))
-    db.add(c); db.commit(); db.refresh(c)
+    rows = [CalendarCommitment(user_id=user.id, title=body.title, location=body.location,
+                               start_time=utc(start), end_time=utc(end)) for start, end in body.occurrences()]
+    db.add_all(rows); db.commit()
+    c = rows[0]; db.refresh(c)
     return {**commitment_data(c), "start_time": iso(c.start_time), "end_time": iso(c.end_time)}
 
 
@@ -304,6 +305,17 @@ def add_commitment(body: CommitmentInput, user: User = Depends(get_current_user)
 def list_commitments(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return [{**commitment_data(c), "start_time": iso(c.start_time), "end_time": iso(c.end_time)}
             for c in db.scalars(select(CalendarCommitment).where(CalendarCommitment.user_id == user.id)).all()]
+
+
+@router.put("/calendar/commitments/{commitment_id}")
+def edit_commitment(commitment_id: int, body: CommitmentInput, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    c = db.get(CalendarCommitment, commitment_id)
+    if c is None or c.user_id != user.id or c.source != "manual":
+        raise HTTPException(404, "Manual commitment not found")
+    c.title, c.location = body.title, body.location
+    c.start_time, c.end_time = utc(body.start_time), utc(body.end_time)
+    db.commit(); db.refresh(c)
+    return {**commitment_data(c), "start_time": iso(c.start_time), "end_time": iso(c.end_time)}
 
 
 @router.delete("/calendar/commitments/{commitment_id}")

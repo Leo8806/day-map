@@ -21,7 +21,7 @@ export function SearchScreen({
     ? day.events.filter((event) => {
         const building = buildings.find((item) => item.id === campusBuildingId(event.building));
         const haystack = [event.title, event.category, event.location, event.building ?? '', building?.name ?? ''].join(' ').toLowerCase();
-        return haystack.includes(needle);
+        return needle.split(/\s+/).every(word=>haystack.includes(word));
       })
     : [];
 
@@ -91,7 +91,7 @@ function ResultCard({ event, onPress }: { event: DiscoveryEvent; onPress: () => 
     <Pressable onPress={onPress} style={[styles.result, missed && styles.resultMissed]}>
       <Text style={[styles.resultTitle, missed && styles.resultTitleMissed]}>{event.title}</Text>
       <Text style={styles.resultMeta}>
-        {building?.name} · {time}
+        {building?.name || event.location} · {time}
       </Text>
       <View style={[styles.pill, missed && styles.pillMissed]}>
         <Text style={[styles.pillText, missed && styles.pillTextMissed]}>{fitLabel(event)}</Text>
