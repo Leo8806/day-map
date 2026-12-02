@@ -275,6 +275,13 @@ class DirectConversation(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
 
 
+class MessageRead(Base):
+    __tablename__ = "message_reads"
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("direct_conversations.id"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    last_id: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
 class DirectMessage(Base):
     __tablename__ = 'direct_messages'
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

@@ -1,4 +1,5 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date, timedelta
+from zoneinfo import ZoneInfo
 from typing import Literal
 
 from pydantic import (
@@ -66,7 +67,38 @@ class UserUpdate(BaseModel):
 # Event Creation
 # --------------------------------------------------
 
-class EventCreate(BaseModel):
+class RepeatInput(BaseModel):
+    repeat: Literal['never', 'daily', 'weekly', 'weekdays', 'custom'] = 'never'
+    repeat_until: date | None = None
+    repeat_days: list[int] = Field(default_factory=list)
+
+    def occurrences(self):
+        zone = ZoneInfo('America/New_York')
+        start = self.start_time.astimezone(zone)
+        end = self.end_time.astimezone(zone)
+        if self.repeat == 'never':
+            return [(start, end)]
+        if self.repeat_until is None or not 0 <= (self.repeat_until - start.date()).days <= 366:
+            raise ValueError('Choose an end date within one year of the start')
+        if self.repeat == 'custom' and (not self.repeat_days or any(d not in range(7) for d in self.repeat_days)):
+            raise ValueError('Choose valid repeat days')
+        result = []
+        for n in range((self.repeat_until - start.date()).days + 1):
+            a = start + timedelta(days=n)
+            if self.repeat == 'daily' or self.repeat == 'weekly' and n % 7 == 0 or self.repeat == 'weekdays' and a.weekday() < 5 or self.repeat == 'custom' and a.weekday() in self.repeat_days:
+                result.append((a, end + timedelta(days=n)))
+        if not result:
+            raise ValueError('No occurrences in the selected date range')
+        return result
+
+    @model_validator(mode='after')
+    def validate_repeat(self):
+        if self.start_time.tzinfo and self.end_time.tzinfo:
+            self.occurrences()
+        return self
+
+
+class EventCreate(RepeatInput):
     speaker_messages: bool = False
     registration_url: str | None = Field(default=None, max_length=500, pattern=r"^https?://[^\s]+$")
     title: str = Field(min_length=1, max_length=200)
@@ -141,7 +173,7 @@ class ScheduleCheckInput(BaseModel):
     event_id: int
 
 
-class CommitmentInput(BaseModel):
+class CommitmentInput(RepeatInput):
     title: str = Field(min_length=1, max_length=200)
     location: str = Field(default="", max_length=200)
     start_time: datetime

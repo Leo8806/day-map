@@ -6,7 +6,7 @@ from sqlalchemy import select, or_, and_, func
 from sqlalchemy.orm import Session
 from auth import get_current_user
 from database import get_db
-from models import User, FriendRequest, EventAttendance, PublicProfile, DirectConversation, DirectMessage, Event
+from models import User, FriendRequest, EventAttendance, PublicProfile, DirectConversation, DirectMessage, Event, MessageRead
 from routers.community import blocked
 
 router = APIRouter(prefix='/messages', tags=['messaging'])
@@ -43,7 +43,9 @@ def participant(db: Session, conversation_id: int, user_id: int) -> DirectConver
 def conversation_data(c: DirectConversation, me: int, db: Session) -> dict:
     other_id = c.user_high_id if c.user_low_id == me else c.user_low_id
     other = db.get(User, other_id)
-    return {'id': c.id, 'other_user_id': other_id,
+    read = db.get(MessageRead, (c.id, me))
+    unread = db.scalar(select(func.count(DirectMessage.id)).where(DirectMessage.conversation_id == c.id, DirectMessage.sender_id != me, DirectMessage.id > (read.last_id if read else 0)))
+    return {'id': c.id, 'other_user_id': other_id, 'unread_count': unread,
             'person': {'id': other_id, 'name': other.name if other else 'Unavailable account'},
             'created_at': c.created_at.isoformat() + 'Z'}
 
@@ -76,6 +78,13 @@ def get_messages(conversation_id: int, limit: int = Query(50, ge=1, le=100),
     if before_id:
         stmt = stmt.where(DirectMessage.id < before_id)
     messages = db.scalars(stmt.order_by(DirectMessage.id.desc()).limit(limit)).all()
+    if not before_id and messages:
+        read = db.get(MessageRead, (conversation_id, user.id))
+        if read is None:
+            read = MessageRead(conversation_id=conversation_id, user_id=user.id, last_id=0)
+            db.add(read)
+        read.last_id = max(read.last_id, messages[0].id)
+        db.commit()
     return [{'id': m.id, 'sender_id': m.sender_id, 'text': m.text,
              'created_at': m.created_at.isoformat() + 'Z'} for m in reversed(messages)]
 

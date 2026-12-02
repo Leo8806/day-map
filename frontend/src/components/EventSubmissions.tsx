@@ -14,7 +14,7 @@ const STATUS_TEXT: Record<EventStatus, string> = {
 };
 
 /** Profile sections: the user's own submitted events, plus the approval queue for admins. */
-export function EventSubmissions({ onCreateEvent }: { onCreateEvent: () => void }) {
+export function EventSubmissions() {
   const { user } = useAuth();
   const day = useDay();
   const [mine, setMine] = useState<SubmittedEvent[] | null>(null);
@@ -96,9 +96,7 @@ export function EventSubmissions({ onCreateEvent }: { onCreateEvent: () => void 
       ) : null}
 
       <Text style={styles.section}>YOUR EVENTS</Text>
-      <Pressable onPress={onCreateEvent} style={({ pressed }) => [styles.create, pressed && styles.dim]}>
-        <Text style={styles.createText}>＋  Create an event</Text>
-      </Pressable>
+
       {mine == null ? (
         <ActivityIndicator color={colors.ink} style={styles.loading} />
       ) : mine.length === 0 ? (

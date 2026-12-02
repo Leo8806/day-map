@@ -4,6 +4,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { AuthProvider, useAuth } from './src/auth';
 import { CalendarProvider } from './src/calendar';
+import { NotificationProvider } from './src/notifications';
 import { DayProvider } from './src/day';
 import { AuthScreen } from './src/components/AuthScreen';
 import { MapScreen } from './src/components/MapScreen';
@@ -36,7 +37,7 @@ function Root() {
   return (
     <CalendarProvider>
       <DayProvider>
-        <MapScreen />
+        <NotificationProvider><MapScreen /></NotificationProvider>
       </DayProvider>
     </CalendarProvider>
   );
