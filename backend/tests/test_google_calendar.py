@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlsplit
 
 from cryptography.fernet import Fernet
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
@@ -142,7 +142,7 @@ class GoogleCalendarSyncTests(unittest.TestCase):
         app = "http://localhost:8081/google-calendar"
         state = parse_qs(urlsplit(gc.authorize(app, self.user)["authorization_url"]).query)["state"][0]
         post.return_value = response(body={"access_token": "a", "refresh_token": "r", "scope": gc.SCOPE})
-        result = gc.callback(code="c", state=state, error=None, db=self.db)
+        result = gc.callback(BackgroundTasks(), code="c", state=state, error=None, db=self.db)
         self.assertEqual(result.status_code, 302)
         self.assertTrue(result.headers["location"].startswith(app + "?google_calendar=connected"))
         stored = self.db.get(GoogleCalendarConnection, self.user.id)
@@ -151,7 +151,7 @@ class GoogleCalendarSyncTests(unittest.TestCase):
 
     def test_callback_reports_denied_consent(self):
         state = parse_qs(urlsplit(gc.authorize("daymap://google-calendar", self.user)["authorization_url"]).query)["state"][0]
-        result = gc.callback(code=None, state=state, error="access_denied", db=self.db)
+        result = gc.callback(BackgroundTasks(), code=None, state=state, error="access_denied", db=self.db)
         self.assertIn("google_calendar=error", result.headers["location"])
 
 

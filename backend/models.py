@@ -187,6 +187,8 @@ class ScheduledEvent(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     event_id: Mapped[int] = mapped_column(ForeignKey("events.id"), nullable=False)
     conflict_overridden: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Id of the copy in the user's Google Calendar (google_mirror.py); None until copied.
+    google_event_id: Mapped[str | None] = mapped_column(String(1024), nullable=True)
 
 
 class CalendarCommitment(Base):
@@ -200,6 +202,8 @@ class CalendarCommitment(Base):
     start_time: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     end_time: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     source: Mapped[str] = mapped_column(String(30), default="manual", nullable=False)
+    # For source="manual": id of the copy in the user's Google Calendar (google_mirror.py).
+    google_event_id: Mapped[str | None] = mapped_column(String(1024), nullable=True)
 
 
 class Building(Base):
@@ -239,6 +243,8 @@ class GoogleCalendarConnection(Base):
     # A periodic full re-sync picks up recurring instances that drifted into the stored horizon.
     full_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Space-separated OAuth scopes Google granted; decides whether Day Map can write events.
+    scopes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 class PublicProfile(Base):
     __tablename__ = 'public_profiles'

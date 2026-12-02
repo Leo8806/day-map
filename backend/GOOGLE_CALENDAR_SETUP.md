@@ -1,9 +1,13 @@
 # Google Calendar setup
 
-Day Map reads (never writes) your Google Calendar so classes and meetings show up as
-fixed blocks in your day. This follows the spec's design:
+Day Map syncs both ways with your Google Calendar:
 
-- **Scope:** `calendar.events.readonly`
+- **Google → Day Map:** classes and meetings show up as fixed blocks in your day.
+- **Day Map → Google:** events you add to My Day, and personal commitments you create in Day Map, are copied into your Google Calendar (tagged "Added from Day Map"). Removing, swapping or editing them in Day Map updates the copy. Edits made to a copy inside Google are not pulled back.
+
+Details:
+
+- **Scope:** `calendar.events` (read and write events). Connections made with the older read-only scope keep importing; the Profile tab asks them to reconnect to turn on copying.
 - **Incremental sync:** the first sync is a full pull that returns a `syncToken`. Every later sync sends that token and gets back only what changed, including deletions. A full re-sync runs automatically every 30 days, or when Google expires the token.
 - **When sync runs:** when the app opens, when it comes back to the foreground, and when you tap **Sync with Google Calendar** on the Profile tab.
 - **Revocation:** if you remove Day Map's access in your Google account, the next sync deletes the imported events and asks you to reconnect, so the app never shows stale events.
@@ -15,7 +19,7 @@ fixed blocks in your day. This follows the spec's design:
 2. **APIs & Services → Library**, search for **Google Calendar API**, and click **Enable**.
 3. **APIs & Services → OAuth consent screen** (called "Google Auth Platform" in newer consoles):
    - User type **External**, app name "Day Map", and your email as support/developer contact.
-   - Under **Data access / Scopes**, add `.../auth/calendar.events.readonly`.
+   - Under **Data access / Scopes**, add `.../auth/calendar.events`.
    - Under **Audience / Test users**, add the Google account(s) you'll test with. While the
      app is in "Testing" mode, only these accounts can connect.
 4. **APIs & Services → Credentials → Create credentials → OAuth client ID**:
@@ -79,3 +83,22 @@ can't reach your laptop's `localhost`. Two options:
 
 Synced events are stored as `CalendarCommitment` rows with `source="google"`, so
 `/schedule`, the conflict checks, and `/discovery/*` already account for them.
+
+## Letting anyone connect (not just test users)
+
+While the app is in **Testing**, only the accounts listed under **Audience → Test users** can
+connect (up to 100), and their access expires every 7 days. To let any Google account connect:
+
+1. Google Cloud → **Google Auth Platform → Audience** → **Publish app** → confirm.
+2. That's it for up to 100 users. Because `calendar.events` is a *sensitive* scope and the app is
+   not verified, people see a "Google hasn't verified this app" screen and click
+   **Advanced → Go to Day Map**. Access no longer expires after 7 days.
+3. For more than 100 users, or to remove the warning, submit the app for verification
+   (**Verification Center**). Google requires a homepage and privacy policy on a domain you own,
+   and a short video of the consent flow. Expect days to weeks.
+
+Each person still needs a running Day Map backend. Teammates running it on their own laptop can
+use the same Client ID and secret in their own `backend/.env`; the
+`http://localhost:8000/google-calendar/callback` redirect works on every laptop. For people
+outside the team, deploy the backend to an `https://` address and add
+`https://<your-domain>/google-calendar/callback` as another redirect URI.

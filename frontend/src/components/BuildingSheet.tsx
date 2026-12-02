@@ -162,11 +162,11 @@ function EventRow({
         <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`More details about ${event.title}`} style={styles.details}><Text style={styles.detailsText}>More details ›</Text></Pressable>
       </View>
       <View style={styles.actions}>
-      <Pressable accessibilityRole="button" accessibilityLabel={added ? 'Already added' : `Add ${event.title} to My Day`} onPress={onAdd} disabled={busy || added} style={[styles.plus, added || !reachable ? styles.plusOff : styles.plusOn]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={added ? 'Already added' : `Add ${event.title} to My Day`} onPress={onAdd} disabled={busy || added} style={[styles.plus, added ? styles.plusOff : styles.plusOn]}>
         {busy ? (
           <ActivityIndicator color={colors.white} />
         ) : (
-          <Text style={[styles.plusMark, added || !reachable ? styles.plusMarkOff : styles.plusMarkOn]}>{added ? '✓' : '+'}</Text>
+          <Text style={[styles.plusMark, added ? styles.plusMarkOff : styles.plusMarkOn]}>{added ? '✓' : '+'}</Text>
         )}
       </Pressable>
       </View>

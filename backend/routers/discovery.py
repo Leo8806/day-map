@@ -4,7 +4,8 @@ All timestamps in database are naive UTC. Routes may be unavailable; never
 represent unknown travel time as a confirmed fit.
 """
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+import google_mirror
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -174,7 +175,7 @@ class SwapInput(BaseModel):
 
 
 @router.post("/swap/{event_id}")
-def swap_event(event_id: int, body: SwapInput,
+def swap_event(event_id: int, body: SwapInput, background_tasks: BackgroundTasks,
                user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Atomically replace a scheduled event with an approved alternative."""
     original = db.scalar(select(ScheduledEvent).where(
@@ -193,8 +194,10 @@ def swap_event(event_id: int, body: SwapInput,
     report = evaluate(db, user, replacement, others)
     if (report["warnings"] or report["unverified_routes"]) and not body.override_conflicts:
         raise HTTPException(409, {"message": "Replacement has conflicts or unverified travel", **report})
+    background_tasks.add_task(google_mirror.delete_remote, user.id, [original.google_event_id])
     db.delete(original)
     db.add(ScheduledEvent(user_id=user.id, event_id=replacement.id,
                           conflict_overridden=body.override_conflicts))
     db.commit()
+    background_tasks.add_task(google_mirror.reconcile, user.id)
     return {"removed_event_id": event_id, "added_event_id": replacement.id, "conflicts": report}

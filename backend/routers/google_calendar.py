@@ -1,4 +1,4 @@
-"""Read-only Google Calendar connection with incremental sync.
+"""Google Calendar connection: incremental import, plus copying Day Map items back.
 
 Flow (Day Map spec, "Google Calendar sync"):
 1. The app calls GET /google-calendar/authorize?app_redirect=<deep link> and opens
@@ -12,6 +12,10 @@ Flow (Day Map spec, "Google Calendar sync"):
 Synced events become CalendarCommitment rows with source="google", which the
 planning and discovery routers already treat as fixed blocks in the user's day.
 
+The other direction lives in google_mirror.py: events a user adds in Day Map are
+copied into their Google Calendar after connecting, after each add, and after
+each sync. Those copies are tagged and skipped here, so they are never imported.
+
 Requires: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI,
 DAYMAP_SECRET_KEY and GOOGLE_TOKEN_ENCRYPTION_KEY (see .env.example).
 """
@@ -24,7 +28,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 import jwt
 import requests
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -35,7 +39,10 @@ from models import CalendarCommitment, GoogleCalendarConnection, User
 
 router = APIRouter(prefix="/google-calendar", tags=["google-calendar"])
 
-SCOPE = "https://www.googleapis.com/auth/calendar.events.readonly"
+# Read and write events. Connections made before Day Map wrote to Google only have
+# the read-only scope; they keep importing, and the app asks them to reconnect.
+SCOPE = "https://www.googleapis.com/auth/calendar.events"
+READONLY_SCOPE = "https://www.googleapis.com/auth/calendar.events.readonly"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
@@ -88,6 +95,10 @@ def config() -> GoogleConfig:
     return GoogleConfig(*values)  # type: ignore[arg-type]
 
 
+def can_write(connection: GoogleCalendarConnection) -> bool:
+    return SCOPE in (connection.scopes or "").split()
+
+
 def cipher(key: str) -> Fernet:
     try:
         return Fernet(key.encode())
@@ -138,9 +149,12 @@ def drop_connection(db: Session, user_id: int) -> None:
     Used on disconnect and when Google reports the grant was revoked, so the
     user's day never shows stale Google events after access is gone.
     """
+    from google_mirror import forget_copies  # google_mirror imports this module
+
     connection = db.get(GoogleCalendarConnection, user_id)
     if connection:
         db.delete(connection)
+    forget_copies(db, user_id)
     db.execute(delete(CalendarCommitment).where(
         CalendarCommitment.user_id == user_id, CalendarCommitment.source == "google"))
     db.commit()
@@ -219,6 +233,8 @@ def to_commitment(item: dict, now: datetime) -> dict | None:
     """
     if item.get("status") == "cancelled" or item.get("transparency") == "transparent":
         return None
+    if (item.get("extendedProperties") or {}).get("private", {}).get("daymapSource"):
+        return None  # a copy Day Map made of its own item (google_mirror.py)
     if any(a.get("self") and a.get("responseStatus") == "declined" for a in item.get("attendees", [])):
         return None
     start, end = item.get("start") or {}, item.get("end") or {}
@@ -308,6 +324,7 @@ def status(user: User = Depends(get_current_user), db: Session = Depends(get_db)
     connection = db.get(GoogleCalendarConnection, user.id)
     return {"configured": is_configured(), "connected": connection is not None,
             "account": connection.account_label if connection else None,
+            "can_write": can_write(connection) if connection else False,
             "last_synced_at": iso(connection.last_synced_at) if connection else None,
             "last_error": connection.last_error if connection else None}
 
@@ -337,8 +354,8 @@ def _result_page(title: str, message: str) -> HTMLResponse:
 
 
 @router.get("/callback")
-def callback(code: str | None = None, state: str | None = None, error: str | None = None,
-             db: Session = Depends(get_db)):
+def callback(background_tasks: BackgroundTasks, code: str | None = None, state: str | None = None,
+             error: str | None = None, db: Session = Depends(get_db)):
     cfg = config()
     try:
         payload = jwt.decode(state or "", cfg.state_secret, algorithms=["HS256"])
@@ -371,7 +388,8 @@ def callback(code: str | None = None, state: str | None = None, error: str | Non
     if not response.ok:
         return finish("error", f"Google sign-in failed: {google_error_message(response)}")
     tokens = response.json()
-    if SCOPE not in (tokens.get("scope") or "").split():
+    granted = (tokens.get("scope") or "").split()
+    if SCOPE not in granted and READONLY_SCOPE not in granted:
         return finish("error", "Calendar access was not granted. Tick the calendar box when asked.")
     if not tokens.get("refresh_token"):
         return finish("error", "Google did not grant offline access; try connecting again")
@@ -382,10 +400,14 @@ def callback(code: str | None = None, state: str | None = None, error: str | Non
         db.add(connection)
     connection.refresh_token_encrypted = cipher(cfg.encryption_key).encrypt(
         tokens["refresh_token"].encode()).decode()
+    connection.scopes = " ".join(granted)
     connection.sync_token = None
     connection.full_synced_at = None
     connection.last_error = None
     db.commit()
+    # Copy what is already on the user's Day Map into Google, after the redirect.
+    from google_mirror import reconcile
+    background_tasks.add_task(reconcile, user_id)
 
     # Pull events right away so the user's day is filled when they land back in the app.
     try:
@@ -396,13 +418,18 @@ def callback(code: str | None = None, state: str | None = None, error: str | Non
 
 
 @router.post("/sync")
-def sync_calendar(full: bool = Query(default=False, description="Ignore the syncToken and re-pull everything"),
+def sync_calendar(background_tasks: BackgroundTasks,
+                  full: bool = Query(default=False, description="Ignore the syncToken and re-pull everything"),
                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     cfg = config()
     connection = db.get(GoogleCalendarConnection, user.id)
     if connection is None:
         raise HTTPException(404, "Google Calendar not connected")
-    return run_sync(db, connection, access_token_for(db, cfg, connection), force_full=full)
+    result = run_sync(db, connection, access_token_for(db, cfg, connection), force_full=full)
+    # Retry any Day Map items that have not been copied to Google yet.
+    from google_mirror import reconcile
+    background_tasks.add_task(reconcile, user.id)
+    return result
 
 
 @router.delete("/disconnect")

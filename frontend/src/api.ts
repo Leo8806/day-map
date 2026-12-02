@@ -105,6 +105,8 @@ export type CalendarStatus = {
   configured: boolean;
   connected: boolean;
   account: string | null;
+  /** False for connections made before Day Map could add events to Google. */
+  can_write: boolean;
   last_synced_at: string | null;
   last_error: string | null;
 };

@@ -11,7 +11,7 @@ import { colors } from '../theme';
 import { ago, timeRange } from '../time';
 import { EventSubmissions } from './EventSubmissions';
 
-const UPCOMING_LIMIT = 8;
+const UPCOMING_LIMIT = 3;
 
 export function ProfileScreen({ onFilters }: { onFilters:()=>void }) {
   const { user, signOut } = useAuth();
@@ -54,25 +54,8 @@ export function ProfileScreen({ onFilters }: { onFilters:()=>void }) {
           <Text style={styles.muted}>{user?.email}</Text>
         </View>
       </View>}
-      {(settings||section)&&<Pressable style={{flexDirection:'row',alignItems:'center',gap:8,paddingVertical:12}} onPress={()=>{setSettings(false);setSection(null)}}><Ionicons name="arrow-back" size={22} color={colors.ink}/><Text>Back to profile</Text></Pressable>}
-      {settings?<>
-      <Text style={styles.section}>PRIVACY</Text>
-      <View style={styles.card}><Text style={styles.flex}>Public profile</Text><Switch disabled={privacy===null} value={!!privacy} onValueChange={v=>void api<{discoverable:boolean}>('/users/me/privacy',{method:'PATCH',body:{discoverable:v}}).then(p=>setPrivacy(p.discoverable)).catch(e=>setPrivacyError(String(e)))}/></View>
-      {privacyError?<Text style={styles.error}>{privacyError}</Text>:null}
-      <Text style={styles.section}>NOTIFICATIONS</Text>
-      <View style={styles.notificationGroup}>
-        <View style={styles.notificationItem}>
-          <View style={styles.notificationRow}><Ionicons name="notifications-outline" size={22} color={colors.ink}/><View style={styles.flex}><Text style={styles.notificationLabel}>Allow notifications</Text><Text style={styles.notificationDescription}>Manage all Day Map alerts</Text></View><Switch accessibilityLabel="Allow notifications" value={prefs.enabled} trackColor={{false:colors.line,true:'#ECA58D'}} thumbColor={prefs.enabled?colors.orange:colors.white} onValueChange={v=>{update({enabled:v});setReminderExpanded(false)}}/></View>
-        </View>
-        <View style={[styles.notificationItem,styles.notificationDivider,!prefs.enabled&&{opacity:0.45}]}>
-          {([['events','Upcoming events','calendar-outline'],['walking','Time to leave','walk-outline'],['conflicts','Schedule conflicts','warning-outline'],['messages','New messages','chatbubble-outline'],['friends','Friend requests','person-add-outline']] as const).map(([k,label,icon],i)=><View key={k}>
-            {(i===0||i===3)&&<Text style={[styles.notificationDescription,{marginBottom:6,marginTop:i===3?12:0}]}>{i===0?'REMINDERS':'SOCIAL'}</Text>}
-            <View style={[styles.notificationRow,{minHeight:44}]}><Ionicons name={icon} size={19} color={colors.muted}/><Text style={[styles.notificationLabel,styles.flex]}>{label}</Text><Switch accessibilityLabel={label} disabled={!prefs.enabled} value={prefs[k]} trackColor={{false:colors.line,true:'#ECA58D'}} thumbColor={prefs[k]?colors.orange:colors.white} onValueChange={v=>{update({[k]:v});if(k==='events')setReminderExpanded(false)}}/></View>
-            {k==='events'&&<><Pressable disabled={!prefs.enabled||!prefs.events} accessibilityRole="button" accessibilityState={{expanded:reminderExpanded,disabled:!prefs.enabled||!prefs.events}} onPress={()=>setReminderExpanded(v=>!v)} style={[styles.reminderRow,{marginTop:2,marginBottom:6,padding:9},!prefs.events&&{opacity:0.45}]}><Text style={styles.notificationLabel}>Reminder time</Text><View style={{flexDirection:'row',alignItems:'center',gap:6}}><Text style={{color:colors.orange,fontWeight:'600'}}>{prefs.minutes} minutes</Text><Ionicons name={reminderExpanded?'chevron-up':'chevron-down'} size={16} color={colors.orange}/></View></Pressable>{reminderExpanded&&prefs.enabled&&prefs.events&&<View style={styles.reminderOptions}>{[5,10,15,30,60].map(n=><Pressable accessibilityRole="radio" accessibilityState={{checked:prefs.minutes===n}} key={n} style={styles.reminderOption} onPress={()=>{update({minutes:n});setReminderExpanded(false)}}><Text style={{color:colors.ink}}>{n} minutes</Text>{prefs.minutes===n&&<Ionicons name="checkmark" size={20} color={colors.orange}/>}</Pressable>)}</View>}</>}
-          </View>)}
-        </View>
-      </View>
-      <Text style={styles.section}>EVENT PREFERENCES</Text><Pressable style={styles.card} onPress={onFilters}><Text style={styles.cardTitle}>Event filters ›</Text></Pressable>
+
+      {!settings&&!section&&<>
       <Text style={styles.section}>GOOGLE CALENDAR</Text>
       <View style={styles.card}>
         <View style={styles.flex}>
@@ -103,6 +86,19 @@ export function ProfileScreen({ onFilters }: { onFilters:()=>void }) {
               <Text style={styles.muted}>
                 {status.last_synced_at ? `Last synced ${ago(status.last_synced_at)}` : 'Not synced yet'}
               </Text>
+              <Text style={styles.body}>
+                {status.can_write
+                  ? 'Events you add in Day Map are copied to your Google Calendar.'
+                  : 'Reconnect to let Day Map add your events to Google Calendar too.'}
+              </Text>
+              {!status.can_write ? (
+                <PrimaryButton
+                  label="Reconnect Google Calendar"
+                  busy={busy === 'connecting'}
+                  disabled={busy != null}
+                  onPress={calendar.connect}
+                />
+              ) : null}
               <PrimaryButton
                 label="Sync with Google Calendar"
                 busy={busy === 'syncing'}
@@ -117,8 +113,8 @@ export function ProfileScreen({ onFilters }: { onFilters:()=>void }) {
             <>
               <Text style={styles.cardTitle}>Connect to Google Calendar</Text>
               <Text style={styles.body}>
-                Sync your classes and events from Google Calendar so Day Map can tell what fits in your day.
-                Day Map only reads your calendar. It never changes it.
+                Bring your classes into Day Map so it knows what fits in your day. Events you add in Day Map
+                are copied to your Google Calendar too.
               </Text>
               <PrimaryButton
                 label="Connect Google Calendar"
@@ -151,6 +147,27 @@ export function ProfileScreen({ onFilters }: { onFilters:()=>void }) {
           )}
         </>
       ) : null}
+      </>}
+
+      {(settings||section)&&<Pressable style={{flexDirection:'row',alignItems:'center',gap:8,paddingVertical:12}} onPress={()=>{setSettings(false);setSection(null)}}><Ionicons name="arrow-back" size={22} color={colors.ink}/><Text>Back to profile</Text></Pressable>}
+      {settings?<>
+      <Text style={styles.section}>PRIVACY</Text>
+      <View style={styles.card}><Text style={styles.flex}>Public profile</Text><Switch disabled={privacy===null} value={!!privacy} onValueChange={v=>void api<{discoverable:boolean}>('/users/me/privacy',{method:'PATCH',body:{discoverable:v}}).then(p=>setPrivacy(p.discoverable)).catch(e=>setPrivacyError(String(e)))}/></View>
+      {privacyError?<Text style={styles.error}>{privacyError}</Text>:null}
+      <Text style={styles.section}>NOTIFICATIONS</Text>
+      <View style={styles.notificationGroup}>
+        <View style={styles.notificationItem}>
+          <View style={styles.notificationRow}><Ionicons name="notifications-outline" size={22} color={colors.ink}/><View style={styles.flex}><Text style={styles.notificationLabel}>Allow notifications</Text><Text style={styles.notificationDescription}>Manage all Day Map alerts</Text></View><Switch accessibilityLabel="Allow notifications" value={prefs.enabled} trackColor={{false:colors.line,true:'#ECA58D'}} thumbColor={prefs.enabled?colors.orange:colors.white} onValueChange={v=>{update({enabled:v});setReminderExpanded(false)}}/></View>
+        </View>
+        <View style={[styles.notificationItem,styles.notificationDivider,!prefs.enabled&&{opacity:0.45}]}>
+          {([['events','Upcoming events','calendar-outline'],['walking','Time to leave','walk-outline'],['conflicts','Schedule conflicts','warning-outline'],['messages','New messages','chatbubble-outline'],['friends','Friend requests','person-add-outline']] as const).map(([k,label,icon],i)=><View key={k}>
+            {(i===0||i===3)&&<Text style={[styles.notificationDescription,{marginBottom:6,marginTop:i===3?12:0}]}>{i===0?'REMINDERS':'SOCIAL'}</Text>}
+            <View style={[styles.notificationRow,{minHeight:44}]}><Ionicons name={icon} size={19} color={colors.muted}/><Text style={[styles.notificationLabel,styles.flex]}>{label}</Text><Switch accessibilityLabel={label} disabled={!prefs.enabled} value={prefs[k]} trackColor={{false:colors.line,true:'#ECA58D'}} thumbColor={prefs[k]?colors.orange:colors.white} onValueChange={v=>{update({[k]:v});if(k==='events')setReminderExpanded(false)}}/></View>
+            {k==='events'&&<><Pressable disabled={!prefs.enabled||!prefs.events} accessibilityRole="button" accessibilityState={{expanded:reminderExpanded,disabled:!prefs.enabled||!prefs.events}} onPress={()=>setReminderExpanded(v=>!v)} style={[styles.reminderRow,{marginTop:2,marginBottom:6,padding:9},!prefs.events&&{opacity:0.45}]}><Text style={styles.notificationLabel}>Reminder time</Text><View style={{flexDirection:'row',alignItems:'center',gap:6}}><Text style={{color:colors.orange,fontWeight:'600'}}>{prefs.minutes} minutes</Text><Ionicons name={reminderExpanded?'chevron-up':'chevron-down'} size={16} color={colors.orange}/></View></Pressable>{reminderExpanded&&prefs.enabled&&prefs.events&&<View style={styles.reminderOptions}>{[5,10,15,30,60].map(n=><Pressable accessibilityRole="radio" accessibilityState={{checked:prefs.minutes===n}} key={n} style={styles.reminderOption} onPress={()=>{update({minutes:n});setReminderExpanded(false)}}><Text style={{color:colors.ink}}>{n} minutes</Text>{prefs.minutes===n&&<Ionicons name="checkmark" size={20} color={colors.orange}/>}</Pressable>)}</View>}</>}
+          </View>)}
+        </View>
+      </View>
+      <Text style={styles.section}>EVENT PREFERENCES</Text><Pressable style={styles.card} onPress={onFilters}><Text style={styles.cardTitle}>Event filters ›</Text></Pressable>
 
       </>:section==='events'?<EventSubmissions/>:section?<SocialPanel key={section} section={section}/>:<View style={{marginTop:18,backgroundColor:colors.white,borderRadius:16,paddingHorizontal:16}}>
       {([{key:'friends',label:'Friends',icon:'people-outline',count:0},{key:'requests',label:'Friend requests',icon:'person-add-outline',count:badges.requests},{key:'messages',label:'Messages',icon:'chatbubble-outline',count:badges.messages},{key:'events',label:'Your events',icon:'calendar-outline',count:0},{key:'settings',label:'Settings',icon:'settings-outline',count:0}] as const).map(item=><Pressable key={item.key} onPress={()=>item.key==='settings'?setSettings(true):setSection(item.key)} style={{flexDirection:'row',alignItems:'center',gap:14,paddingVertical:17,borderBottomWidth:item.key==='settings'?0:1,borderColor:colors.line}}><Ionicons name={item.icon} size={23} color={colors.ink}/><Text style={{flex:1,fontSize:16,color:colors.ink}}>{item.label}</Text>{item.count>0&&<Text style={{backgroundColor:colors.orange,color:colors.white,borderRadius:12,paddingHorizontal:7,paddingVertical:2}}>{item.count}</Text>}<Ionicons name="chevron-forward" size={18} color={colors.muted}/></Pressable>)}

@@ -395,7 +395,7 @@ export function CampusMap({
                     <Text style={styles.badge}>{saved ? 'on your day' : isEmptyDay ? 'fits' : fitLabel(event)}</Text>
                   </Pressable>
                   <Pressable
-                    style={[styles.miniPlus, saved && styles.miniPlusSaved, blocked && styles.miniPlusOff]}
+                    style={[styles.miniPlus, saved && styles.miniPlusSaved]}
                     disabled={busyId === event.event_id || saved}
                     onPress={() => {
                       if (saved) return;
@@ -668,7 +668,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   miniPlusText: { color: colors.white, fontSize: 18 },
-  miniPlusOff: { backgroundColor: colors.cardMuted },
   miniPlusSaved: { backgroundColor: '#22201c' },
   badgePill: {
     alignSelf: 'flex-start',

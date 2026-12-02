@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 from models import Base, User, Event, CalendarCommitment, ScheduledEvent, SavedEvent
 from routers.discovery import free_time, rank, reminders, alternatives, swap_event, SwapInput
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 
 
 class DiscoveryTests(unittest.TestCase):
@@ -79,7 +79,7 @@ class DiscoveryTests(unittest.TestCase):
         original = self.event('Original', begin, begin+timedelta(hours=1))
         replacement = self.event('Replacement', begin+timedelta(hours=2), begin+timedelta(hours=3))
         self.db.add(ScheduledEvent(user_id=self.user.id, event_id=original.id)); self.db.commit()
-        result = swap_event(original.id, SwapInput(replacement_event_id=replacement.id), self.user, self.db)
+        result = swap_event(original.id, SwapInput(replacement_event_id=replacement.id), BackgroundTasks(), self.user, self.db)
         self.assertEqual(result['added_event_id'], replacement.id)
         self.assertEqual([r.event_id for r in self.db.query(ScheduledEvent).all()], [replacement.id])
 
