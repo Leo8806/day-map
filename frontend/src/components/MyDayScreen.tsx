@@ -1,7 +1,9 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, TextInput, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import type { ScheduleItem, TravelLeg } from '../api';
+import { api, type ScheduleItem, type TravelLeg } from '../api';
+import { campusParts, parseClock, campusDateLabel, upcomingCampusDates, campusWallClockStamp } from '../time';
 import { useDay } from '../day';
 import { colors } from '../theme';
 import { campusClock, campusRange, campusWeekday } from '../time';
@@ -15,6 +17,24 @@ const steps = [
 
 export function MyDayScreen({ onBrowse }: { onBrowse: () => void }) {
   const day = useDay();
+  const [adding,setAdding]=useState(false);
+  const [title,setTitle]=useState(''); const [place,setPlace]=useState('');
+  const p=campusParts(new Date());
+  const [date,setDate]=useState(`${p.year}-${p.month}-${p.day}`);
+  const [start,setStart]=useState('2:00 PM'); const [end,setEnd]=useState('3:00 PM');
+  const dates=upcomingCampusDates(7); const dateKey=(d:typeof dates[number])=>`${d.year}-${String(d.month).padStart(2,'0')}-${String(d.day).padStart(2,'0')}`;
+  const [error,setError]=useState(''); const [saving,setSaving]=useState(false);
+  async function save(){
+    setSaving(true);setError('');
+    try {
+      const st=parseClock(start), en=parseClock(end), chosen=dates.find(d=>dateKey(d)===date);
+      if(!title.trim()||!chosen||st===null||en===null)throw new Error('Enter a title and valid times.');
+      const a=new Date(campusWallClockStamp(chosen,st)), b=new Date(campusWallClockStamp(chosen,en));
+      if(!(b>a))throw new Error('End must be after start.');
+      await api('/calendar/commitments',{method:'POST',body:{title:title.trim(),location:place.trim(),start_time:a.toISOString(),end_time:b.toISOString()}});
+      await day.refresh();setAdding(false);setTitle('');setPlace('');
+    }catch(e){setError(String(e));}finally{setSaving(false);}
+  }
   const [fixingId, setFixingId] = useState<number | null>(null);
   const [settled, setSettled] = useState(false);
   const [kept,setKept]=useState<string[]>([]);
@@ -32,8 +52,19 @@ export function MyDayScreen({ onBrowse }: { onBrowse: () => void }) {
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <Text style={styles.title}>My day</Text>
-          <Text style={styles.wordmark}>DAY MAP</Text>
+          <Pressable accessibilityLabel="Add personal commitment" onPress={()=>{setError('');setAdding(true)}} style={{backgroundColor:colors.orange,borderRadius:22,width:44,height:44,alignItems:'center',justifyContent:'center'}}><Ionicons name="add" size={28} color={colors.white}/></Pressable>
         </View>
+        <Modal visible={adding} transparent animationType="fade" onRequestClose={()=>setAdding(false)}>
+          <View style={{flex:1,backgroundColor:'#0006',justifyContent:'center',padding:20}}><ScrollView keyboardShouldPersistTaps="handled" style={{flexGrow:0}} contentContainerStyle={{alignItems:'center'}}><View style={{width:'100%',maxWidth:440,padding:20,gap:14,backgroundColor:colors.white,borderRadius:20}}>
+          <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between'}}><Text style={styles.cardTitle}>Add to My Day</Text><Pressable accessibilityLabel="Close" onPress={()=>setAdding(false)}><Ionicons name="close" size={24} color={colors.ink}/></Pressable></View>
+          <TextInput accessibilityLabel="Event title" placeholder="Event title" value={title} onChangeText={setTitle} style={commitInput}/>
+          <TextInput accessibilityLabel="Location" placeholder="Location (optional)" value={place} onChangeText={setPlace} style={commitInput}/>
+          <Text style={styles.note}>Day</Text><View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{dates.map((d,i)=><Pressable key={dateKey(d)} onPress={()=>setDate(dateKey(d))} style={{padding:9,borderRadius:16,backgroundColor:date===dateKey(d)?colors.orange:colors.bg}}><Text style={{color:date===dateKey(d)?colors.white:colors.ink}}>{campusDateLabel(d,i)}</Text></Pressable>)}</View>
+          <View style={{flexDirection:'row',gap:12}}>{([{label:'Starts',value:start,set:setStart},{label:'Ends',value:end,set:setEnd}]).map(f=><View key={f.label} style={{flex:1,gap:5}}><Text style={styles.note}>{f.label}</Text><TextInput accessibilityLabel={f.label} value={f.value} onChangeText={f.set} placeholder="2:00 PM" style={commitInput}/></View>)}</View>
+          {error?<Text style={{color:colors.danger}}>{error}</Text>:null}
+          <Pressable disabled={saving} onPress={()=>void save()} style={styles.browse}><Text style={styles.browseText}>{saving?'Saving…':'Add to schedule'}</Text></Pressable>
+          </View></ScrollView></View>
+        </Modal>{!adding&&error?<Text style={{color:colors.danger}}>{error}</Text>:null}
         <View style={styles.subhead}>
           <Text style={styles.date}>Today · {campusWeekday()}</Text>
           <View style={styles.countPill}>
@@ -67,7 +98,7 @@ export function MyDayScreen({ onBrowse }: { onBrowse: () => void }) {
               <DayCard
                 item={item}
                 previous={index > 0 ? day.schedule[index - 1] : null}
-                onRemove={item.source === 'daymap' ? () => void day.remove(item.id) : undefined}
+                onRemove={item.source === 'daymap' ? () => void day.remove(item.id) : item.source === 'manual' ? () => void api(`/calendar/commitments/${item.id}`,{method:'DELETE'}).then(day.refresh).catch(e=>setError(String(e))) : undefined}
               />
             </View>
           ))
@@ -250,3 +281,5 @@ const styles = StyleSheet.create({
   resolved: { alignSelf: 'center', marginBottom: 10, backgroundColor: colors.greenBg, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 8 },
   resolvedText: { color: colors.green },
 });
+
+const commitInput={borderWidth:1,borderColor:colors.line,borderRadius:10,padding:12,color:colors.ink};

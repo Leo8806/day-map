@@ -1,11 +1,14 @@
-import { useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { type DiscoveryEvent } from '../api';
+import { api, type DiscoveryEvent } from '../api';
 import { campusBuildingId, type Building } from '../data';
 import { fitLabel, isOnSchedule, toneForFeasibility, useDay } from '../day';
 import { colors } from '../theme';
 import { campusRange } from '../time';
+import { useAuth } from '../auth';
+
+type Attendee = { id: number; name: string; avatar_url?: string };
 
 export function BuildingSheet({
   building,
@@ -26,6 +29,31 @@ export function BuildingSheet({
   const listed = events
     .filter((event) => campusBuildingId(event.building) === building?.id)
     .sort((a, b) => a.start_time.localeCompare(b.start_time));
+  const { user } = useAuth();
+  const [friends, setFriends] = useState<Record<number, Attendee[]>>({});
+  const ids = listed.map(e => e.event_id).join(",");
+  useEffect(() => {
+    setFriends({});
+    if (!building || !user || !ids) return;
+    let active = true;
+    let running = false;
+    async function refresh() {
+      if (running) return;
+      running = true;
+      try {
+        const rows = await Promise.all(ids.split(",").map(async id => {
+          try {
+            const result = await api<{visible_attendees: Attendee[]}>(`/events/${id}/attendees`);
+            return [Number(id), result.visible_attendees] as const;
+          } catch { return [Number(id), []] as const; }
+        }));
+        if (active) setFriends(Object.fromEntries(rows));
+      } finally { running = false; }
+    }
+    void refresh();
+    const timer = setInterval(() => void refresh(), 5000);
+    return () => { active = false; clearInterval(timer); };
+  }, [building?.id, user?.id, ids]);
   const countLabel = listed.length === 1 ? '1 event here' : `${listed.length} events here`;
 
   async function addEvent(eventId: number) {
@@ -56,17 +84,18 @@ export function BuildingSheet({
               <Text style={styles.closeMark}>×</Text>
             </Pressable>
           </View>
-          {listed.map((event) => (
+          <ScrollView style={{flexShrink: 1}}>{listed.map((event) => (
             <EventRow
               key={event.event_id}
               event={event}
+              friends={friends[event.event_id] ?? []}
               emptyDay={day.isEmptyDay}
               added={isOnSchedule(day.schedule, event.event_id)}
               busy={busyId === event.event_id}
               onPress={() => onOpenEvent(String(event.event_id))}
               onAdd={() => void addEvent(event.event_id)}
             />
-          ))}
+          ))}</ScrollView>
           {errorMessage ? <Text style={styles.conflictText}>{errorMessage}</Text> : null}
           <Text style={styles.note}>
             {day.isEmptyDay
@@ -81,6 +110,7 @@ export function BuildingSheet({
 
 function EventRow({
   event,
+  friends,
   emptyDay,
   added,
   busy,
@@ -88,6 +118,7 @@ function EventRow({
   onAdd,
 }: {
   event: DiscoveryEvent;
+  friends: Attendee[];
   emptyDay: boolean;
   added: boolean;
   busy: boolean;
@@ -99,19 +130,26 @@ function EventRow({
 
   return (
     <View style={styles.row}>
-      <Pressable onPress={onPress} style={styles.rowCopy}>
+      <View style={styles.rowCopy}>
         <Text style={styles.time}>{campusRange(event.start_time, event.end_time)}</Text>
         <Text style={[styles.title, !emptyDay && !reachable && styles.titleMuted]}>{event.title}</Text>
         <Text style={styles.time}>{[floor, event.category].filter(Boolean).join(' · ')}</Text>
         {emptyDay ? null : <FitPill fit={toneForFeasibility(event.feasibility)} label={fitLabel(event)} />}
-      </Pressable>
-      <Pressable onPress={onAdd} disabled={busy || added} style={[styles.plus, added ? styles.plusOff : styles.plusOn]}>
+        {friends.length > 0 && <View style={styles.friendLine}>
+          {friends.slice(0, 3).map(person => person.avatar_url ? <Image key={person.id} source={{uri: person.avatar_url}} style={styles.avatar}/> : <View key={person.id} style={styles.avatar}><Text style={styles.initial}>{person.name.trim().split(/\s+/).slice(0,2).map(n=>n[0]).join('').toUpperCase()}</Text></View>)}
+          <Text style={styles.friendText}>{friends.slice(0,2).map(p=>p.name).join(', ')}{friends.length > 2 ? ` +${friends.length-2} more` : ''} planning to attend</Text>
+        </View>}
+        <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`More details about ${event.title}`} style={styles.details}><Text style={styles.detailsText}>More details ›</Text></Pressable>
+      </View>
+      <View style={styles.actions}>
+      <Pressable accessibilityRole="button" accessibilityLabel={added ? 'Already added' : `Add ${event.title} to My Day`} onPress={onAdd} disabled={busy || added} style={[styles.plus, added ? styles.plusOff : styles.plusOn]}>
         {busy ? (
           <ActivityIndicator color={colors.white} />
         ) : (
           <Text style={[styles.plusMark, added ? styles.plusMarkOff : styles.plusMarkOn]}>{added ? '✓' : '+'}</Text>
         )}
       </Pressable>
+      </View>
     </View>
   );
 }
@@ -142,6 +180,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     paddingTop: 10,
     paddingBottom: 28,
+    maxHeight: "85%",
   },
   handle: {
     alignSelf: 'center',
@@ -174,7 +213,14 @@ const styles = StyleSheet.create({
     borderTopColor: colors.line,
     paddingVertical: 14,
   },
-  rowCopy: { flex: 1, gap: 4 },
+  rowCopy: { flex: 1, minWidth: 0, gap: 4 },
+  actions: { alignItems: 'flex-end', gap: 8 },
+  details: { alignSelf: 'flex-start', marginTop: 4, paddingVertical: 8, paddingRight: 12 },
+  detailsText: { color: colors.orange, fontSize: 13, fontWeight: '600' },
+  friendLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4, marginTop: 5 },
+  avatar: { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.greenBg, alignItems: 'center', justifyContent: 'center' },
+  initial: { color: colors.green, fontSize: 10, fontWeight: '600' },
+  friendText: { color: colors.green, fontSize: 12, flexShrink: 1 },
   time: { color: colors.muted, fontSize: 13 },
   title: { fontSize: 18, color: colors.ink, fontFamily: 'Georgia' },
   titleMuted: { color: colors.muted },

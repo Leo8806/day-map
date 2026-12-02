@@ -1,3 +1,5 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useNotifications } from '../notifications';
 import { useState } from 'react';
 import {
   Pressable,
@@ -58,6 +60,7 @@ export function MapScreen() {
   const [creating, setCreating] = useState(false);
   const [toast, setToast] = useState(false);
   const day = useDay();
+  const {count}=useNotifications();
 
   function addToDay() {
     setToast(true);
@@ -106,7 +109,7 @@ export function MapScreen() {
       ) : tab === 'day' ? (
         <MyDayScreen onBrowse={() => setTab('map')} />
       ) : tab === 'profile' ? (
-        <ProfileScreen onCreateEvent={() => setCreating(true)} />
+        <ProfileScreen onFilters={() => setFiltersOpen(true)} />
       ) : searching ? (
         <SearchScreen
           onCancel={() => setSearching(false)}
@@ -283,7 +286,7 @@ export function MapScreen() {
             setTab('map');
           }}
         >
-          <Text style={[styles.tabIcon, tab !== 'map' && styles.tabIdleIcon]}>▣</Text>
+          <Ionicons name="map-outline" size={25} color={tab==='map'?colors.orange:colors.muted}/>
           <Text style={[styles.tabLabel, tab !== 'map' && styles.tabIdle]}>Map</Text>
           {tab === 'map' ? <View style={styles.tabMark} /> : null}
         </Pressable>
@@ -297,7 +300,7 @@ export function MapScreen() {
             setTab('day');
           }}
         >
-          <Text style={[styles.tabIcon, tab !== 'day' && styles.tabIdleIcon]}>▦</Text>
+          <Ionicons name="calendar-outline" size={25} color={tab==='day'?colors.orange:colors.muted}/>
           <View style={styles.tabLabelRow}>
             <Text style={[styles.tabLabel, tab !== 'day' && styles.tabIdle]}>My day</Text>
             {day.schedule.length > 0 ? (
@@ -318,8 +321,8 @@ export function MapScreen() {
             setTab('profile');
           }}
         >
-          <Text style={[styles.tabIcon, tab !== 'profile' && styles.tabIdleIcon]}>◯</Text>
-          <Text style={[styles.tabLabel, tab !== 'profile' && styles.tabIdle]}>Profile</Text>
+          <Ionicons name="person-circle-outline" size={25} color={tab==='profile'?colors.orange:colors.muted}/>
+          <Text style={[styles.tabLabel, tab !== 'profile' && styles.tabIdle]}>Profile</Text>{count>0&&<Text style={{position:"absolute",top:0,right:"25%",backgroundColor:colors.orange,color:colors.white,borderRadius:12,paddingHorizontal:5,fontSize:11}}>{count}</Text>}
           {tab === 'profile' ? <View style={styles.tabMark} /> : null}
         </Pressable>
       </View>
@@ -334,7 +337,7 @@ export function MapScreen() {
         }}
       />
       <FiltersSheet
-        visible={filtersOpen && tab === 'map' && !searching && !eventId}
+        visible={filtersOpen && !searching && !eventId}
         category={category}
         reachableOnly={reachableOnly}
         startHour={startHour}

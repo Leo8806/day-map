@@ -32,6 +32,7 @@ export function CreateEventScreen({ onClose, onViewMap }: { onClose: () => void;
   const [registrationUrl, setRegistrationUrl] = useState('');
   const [speakerMessages, setSpeakerMessages] = useState(false);
   const [building, setBuilding] = useState<string | null>(null);
+  const [customLocation,setCustomLocation]=useState('');
   const [room, setRoom] = useState('');
   const [category, setCategory] = useState<string | null>(null);
   const [dateIndex, setDateIndex] = useState(0);
@@ -53,7 +54,7 @@ export function CreateEventScreen({ onClose, onViewMap }: { onClose: () => void;
 
   function validate(): string | null {
     if (!title.trim()) return 'Give your event a title.';
-    if (!building) return 'Pick the building it is in.';
+    if (!building || (building==='Other location'&&!customLocation.trim())) return 'Choose or enter a location.';
     if (!category) return 'Pick a category.';
     const start = parseClock(startText);
     const end = parseClock(endText);
@@ -75,7 +76,8 @@ export function CreateEventScreen({ onClose, onViewMap }: { onClose: () => void;
     try {
       const date = dates[dateIndex];
       // The building name comes first so the backend can place the pin; the room is extra detail.
-      const location = room.trim() ? `${building}, ${room.trim()}` : building!;
+      const venue=building==='Other location'?customLocation.trim():building!;
+      const location = room.trim() ? `${venue}, ${room.trim()}` : venue;
       const event = await eventsApi.create({
         title: title.trim(),
         description: description.trim(),
@@ -148,18 +150,19 @@ export function CreateEventScreen({ onClose, onViewMap }: { onClose: () => void;
 
         <Field label="TITLE" value={title} onChangeText={setTitle} placeholder="Biotech coffee chat" maxLength={200} />
 
-        <Label text="BUILDING" />
+        <Label text="LOCATION" />
         {buildings == null ? (
           <ActivityIndicator color={colors.ink} style={styles.loading} />
         ) : (
           <Chips
-            options={buildings.map((b) => b.name)}
+            options={[...new Set([...buildings.map(b=>b.name),'College Green','Locust Walk','Penn Park','Other location'])]}
             selected={building}
             onSelect={setBuilding}
           />
         )}
+        {building==='Other location' && <Field label="CUSTOM LOCATION" value={customLocation} onChangeText={setCustomLocation} placeholder="Enter a place or address" maxLength={160}/>}
         <Field
-          label="ROOM (OPTIONAL)"
+          label="ROOM / MEETING POINT (OPTIONAL)"
           value={room}
           onChangeText={setRoom}
           placeholder="Room 217"
