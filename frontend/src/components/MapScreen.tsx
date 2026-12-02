@@ -62,8 +62,7 @@ export function MapScreen() {
   const knownBuilding = buildings.find((building) => building.id === selectedId) ?? null;
   const selectedBuilding = selectedId == null ? null : knownBuilding ?? { id: selectedId, name: selectedName ?? selectedId };
 
-  const upcoming = day.events.filter((event) => new Date(event.end_time).getTime() > Date.now());
-  const visibleEvents = upcoming.filter(
+  const visibleEvents = day.events.filter(
     (event) => categoryMatch(category, event.category) && inWindow(event, startHour, endHour) &&
       (!reachableOnly || day.isEmptyDay || event.feasibility === 'fits' || event.feasibility === 'tight'),
   );
@@ -158,7 +157,7 @@ export function MapScreen() {
               </View>
               <View style={styles.freeRule} />
               <View style={styles.freeAside}>
-                <Text style={styles.minutes}>{upcoming.length} events</Text>
+                <Text style={styles.minutes}>{day.events.length} events</Text>
                 <Text style={styles.freeHint}>on campus today</Text>
               </View>
             </>
@@ -185,7 +184,7 @@ export function MapScreen() {
         </Pressable>
         )}
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chips}>
           {day.isEmptyDay ? null : (
             <Pressable
               onPress={() => setReachableOnly((on) => !on)}
@@ -399,7 +398,8 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
   fixText: { color: colors.white, fontSize: 14, fontWeight: '600' },
-  chips: { gap: 8, paddingVertical: 14 },
+  chipScroll: { flexGrow: 0, flexShrink: 0 },
+  chips: { gap: 8, paddingVertical: 14, alignItems: 'center' },
   chip: {
     borderWidth: 1.5,
     borderColor: colors.ink,
