@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Platform,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -8,41 +9,34 @@ import {
   View,
 } from 'react-native';
 
+import type { DiscoveryEvent, ScheduleItem } from '../api';
 import { buildings, campusBuildingId, mapChips, type Category } from '../data';
 import { useDay } from '../day';
-import type { DiscoveryEvent } from '../api';
 import { colors } from '../theme';
 import { campusClock, campusHour } from '../time';
 import { BuildingSheet } from './BuildingSheet';
+import { CampusMap } from './CampusMap';
 import { CreateEventScreen } from './CreateEventScreen';
 import { EventDetail } from './EventDetail';
 import { FiltersSheet } from './FiltersSheet';
+import { FixConflictSheet } from './FixConflictSheet';
 import { MyDayScreen } from './MyDayScreen';
 import { ProfileScreen } from './ProfileScreen';
 import { SearchScreen } from './SearchScreen';
 
-type Tone = 'green' | 'tight' | 'muted' | 'plain';
+function lateStop(schedule: ScheduleItem[]) {
+  return schedule.find(
+    (item, index) => index > 0 && item.travel_from_previous != null && (item.travel_from_previous.spare_minutes ?? 0) < 0,
+  );
+}
 
 function categoryMatch(category: Category | null, eventCategory: string) {
   return category == null || category === eventCategory;
 }
 
-function namedBuilding(location: string) {
-  const known = ['Huntsman Hall', 'Houston Hall', 'Towne Building', 'Van Pelt Library', 'Levine Hall'];
-  return known.find((name) => location.toLowerCase().includes(name.toLowerCase())) ?? null;
-}
-
 function inWindow(event: DiscoveryEvent, startHour: number, endHour: number) {
   const hour = campusHour(event.start_time);
   return hour >= startHour && hour < endHour;
-}
-
-function buildingTone(events: DiscoveryEvent[], reachableOnly: boolean): Tone {
-  const shown = reachableOnly ? events.filter((event) => event.feasibility === 'fits' || event.feasibility === 'tight') : events;
-  if (shown.length === 0) return 'muted';
-  if (shown.some((event) => event.feasibility === 'fits')) return 'green';
-  if (shown.some((event) => event.feasibility === 'tight')) return 'tight';
-  return 'plain';
 }
 
 export function MapScreen() {
@@ -52,6 +46,8 @@ export function MapScreen() {
   const [endHour, setEndHour] = useState(24);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedName, setSelectedName] = useState<string | null>(null);
+  const [fixingId, setFixingId] = useState<number | null>(null);
   const [eventId, setEventId] = useState<string | null>(null);
   const [tab, setTab] = useState<'map' | 'day' | 'profile'>('map');
   const [searching, setSearching] = useState(false);
@@ -63,22 +59,20 @@ export function MapScreen() {
     setToast(true);
   }
 
-  const selectedBuilding = buildings.find((building) => building.id === selectedId) ?? null;
+  const knownBuilding = buildings.find((building) => building.id === selectedId) ?? null;
+  const selectedBuilding = selectedId == null ? null : knownBuilding ?? { id: selectedId, name: selectedName ?? selectedId };
 
-  const visibleEvents = day.events.filter(
+  const upcoming = day.events.filter((event) => new Date(event.end_time).getTime() > Date.now());
+  const visibleEvents = upcoming.filter(
     (event) => categoryMatch(category, event.category) && inWindow(event, startHour, endHour) &&
       (!reachableOnly || day.isEmptyDay || event.feasibility === 'fits' || event.feasibility === 'tight'),
   );
-  const atBuilding = (id: string) => visibleEvents.filter((event) => campusBuildingId(event.building) === id);
-  const others = visibleEvents.filter((event) => campusBuildingId(event.building) == null);
-  const scheduledBuildings = new Set(
-    day.schedule
-      .map((item) => {
-        const match = day.events.find((event) => item.source === 'daymap' && event.event_id === item.id);
-        return campusBuildingId(match?.building) ?? campusBuildingId(namedBuilding(item.location));
-      })
-      .filter((id): id is string => id != null),
-  );
+  const others = visibleEvents.filter((event) => {
+    if (!event.building) return true;
+    if (Platform.OS === 'web') return campusBuildingId(event.building) == null;
+    const place = day.buildings.find((building) => building.name === event.building);
+    return place == null || place.latitude == null || place.longitude == null;
+  });
   const fittingLeft = visibleEvents.filter(
     (event) =>
       (event.feasibility === 'fits' || event.feasibility === 'tight') &&
@@ -87,11 +81,8 @@ export function MapScreen() {
   const nextUp = [...day.schedule]
     .filter((item) => new Date(item.end_time).getTime() > Date.now())
     .sort((a, b) => a.start_time.localeCompare(b.start_time))[0];
-
-  function toneFor(id: string) {
-    if (day.isEmptyDay) return 'plain';
-    return buildingTone(atBuilding(id), reachableOnly);
-  }
+  const late = lateStop(day.schedule);
+  const minutesLate = late?.travel_from_previous?.spare_minutes;
 
   return (
     <SafeAreaView style={styles.screen}>
@@ -127,7 +118,7 @@ export function MapScreen() {
           }}
         />
       ) : (
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <View style={styles.mapColumn}>
         <View style={styles.header}>
           <View style={styles.titleRow}>
             <Text style={styles.title}>Map</Text>
@@ -145,6 +136,19 @@ export function MapScreen() {
           <Text style={styles.wordmark}>DAY MAP</Text>
         </View>
 
+        {late && minutesLate != null ? (
+          <View style={[styles.freeCard, styles.conflictCard]}>
+            <View style={styles.freeCopy}>
+              <Text style={styles.conflictLabel}>1 CONFLICT</Text>
+              <Text style={styles.freeTitle}>You'd be {Math.round(Math.abs(minutesLate))} min late to {late.title}</Text>
+            </View>
+            {late.source === 'daymap' ? (
+              <Pressable style={styles.fix} onPress={() => setFixingId(late.id)}>
+                <Text style={styles.fixText}>Fix it</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : (
         <Pressable style={styles.freeCard} onPress={() => setFiltersOpen(true)}>
           {day.isEmptyDay ? (
             <>
@@ -153,21 +157,25 @@ export function MapScreen() {
                 <Text style={styles.freeTitle}>Nothing planned</Text>
               </View>
               <View style={styles.freeRule} />
-              <View style={styles.freeCopy}>
-                <Text style={styles.minutes}>{day.events.length}</Text>
-                <Text style={styles.freeHint}>events</Text>
+              <View style={styles.freeAside}>
+                <Text style={styles.minutes}>{upcoming.length} events</Text>
                 <Text style={styles.freeHint}>on campus today</Text>
               </View>
             </>
           ) : nextUp ? (
-            <View style={styles.freeCopy}>
-              <Text style={styles.freeLabel}>NEXT UP</Text>
-              <Text style={styles.freeTitle}>{nextUp.title}</Text>
-              <Text style={styles.freeHint}>
-                {campusClock(nextUp.start_time)}
-                {nextUp.location ? ` · ${nextUp.location.split('·')[0].trim()}` : ''}
-              </Text>
-            </View>
+            <>
+              <View style={styles.freeCopy}>
+                <Text style={styles.freeLabel}>NEXT UP</Text>
+                <Text style={styles.freeTitle}>{nextUp.title}</Text>
+              </View>
+              <View style={styles.freeRule} />
+              <View style={styles.freeAside}>
+                <Text style={styles.minutes}>{campusClock(nextUp.start_time).replace(/ [AP]M$/, '')}</Text>
+                <Text style={styles.freeHint}>
+                  at {(day.events.find((event) => nextUp.source === 'daymap' && event.event_id === nextUp.id)?.building ?? nextUp.location.split('·')[0]).trim()}
+                </Text>
+              </View>
+            </>
           ) : (
             <View style={styles.freeCopy}>
               <Text style={styles.freeLabel}>YOUR DAY</Text>
@@ -175,6 +183,7 @@ export function MapScreen() {
             </View>
           )}
         </Pressable>
+        )}
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
           {day.isEmptyDay ? null : (
@@ -201,53 +210,26 @@ export function MapScreen() {
           })}
         </ScrollView>
 
-        <View style={styles.meta}>
-          <Text style={styles.metaText}>University City</Text>
-          <Text style={styles.metaText}>Today · {campusClock(new Date().toISOString())}</Text>
-        </View>
         {day.error ? <Text style={styles.hint}>{day.error}</Text> : null}
 
-        <View style={styles.map}>
-          <Text style={styles.street}>WALNUT ST</Text>
-          <View style={styles.row}>
-            <BuildingBlock id="huntsman" tone={toneFor('huntsman')} checked={scheduledBuildings.has('huntsman')} count={atBuilding('huntsman').length} selected={selectedId === 'huntsman'} onPress={setSelectedId} />
-            <BuildingBlock id="houston" tone={toneFor('houston')} checked={scheduledBuildings.has('houston')} count={atBuilding('houston').length} selected={selectedId === 'houston'} onPress={setSelectedId} wide />
-            <BuildingBlock id="vanpelt" tone={toneFor('vanpelt')} checked={scheduledBuildings.has('vanpelt')} count={atBuilding('vanpelt').length} selected={selectedId === 'vanpelt'} onPress={setSelectedId} />
-          </View>
-          <Text style={styles.streetRight}>LOCUST WALK</Text>
-          <View style={styles.row}>
-            <View style={styles.trees}>
-              <View style={styles.tree} />
-              <View style={[styles.tree, styles.treeSmall]} />
-              <View style={styles.tree} />
-            </View>
-            <BuildingBlock id="towne" tone={toneFor('towne')} checked={scheduledBuildings.has('towne')} count={atBuilding('towne').length} selected={selectedId === 'towne'} onPress={setSelectedId} wide />
-            <BuildingBlock id="levine" tone={toneFor('levine')} checked={scheduledBuildings.has('levine')} count={atBuilding('levine').length} selected={selectedId === 'levine'} onPress={setSelectedId} />
-          </View>
-          <View style={styles.here}>
-            <View style={styles.hereDot} />
-            <Text style={styles.hereText}>you are here</Text>
-          </View>
+        <View style={styles.mapSlot}>
+          <CampusMap
+            events={visibleEvents}
+            catalog={day.events}
+            schedule={day.schedule}
+            buildings={day.buildings}
+            isEmptyDay={day.isEmptyDay}
+            reachableOnly={reachableOnly}
+            fittingLeft={fittingLeft}
+            selectedId={selectedId}
+            onSelectBuilding={(id, name) => {
+              setSelectedId(id);
+              setSelectedName(name);
+            }}
+            onOpenEvent={setEventId}
+            onAdded={() => setToast(true)}
+          />
         </View>
-
-        {day.isEmptyDay ? null : (
-          <>
-            <View style={styles.legend}>
-              <Legend swatch={colors.green} label="fits" />
-              <Legend swatch={colors.yellow} label="tight" dashed />
-              <Legend swatch={colors.faint} label="won't make it" hollow />
-              <Legend swatch={colors.faint} label="walk time unknown" hollow />
-            </View>
-          </>
-        )}
-
-        <View style={styles.summary}>
-          <View style={styles.summaryDot} />
-          <Text style={styles.summaryText}>
-            {day.isEmptyDay ? 'Colors appear once your day has an event' : `${fittingLeft} more events fit around your day`}
-          </Text>
-        </View>
-        {day.isEmptyDay ? <Text style={styles.hint}>Tap a building to see what's on.</Text> : null}
         {others.length > 0 ? (
           <View style={styles.others}>
             <Text style={styles.othersTitle}>Other locations</Text>
@@ -272,7 +254,7 @@ export function MapScreen() {
             </Pressable>
           </View>
         ) : null}
-      </ScrollView>
+      </View>
       )}
 
       <View style={styles.tabs}>
@@ -351,71 +333,25 @@ export function MapScreen() {
         }}
         onClose={() => setFiltersOpen(false)}
       />
-    </SafeAreaView>
-  );
-}
-
-function BuildingBlock({
-  id,
-  tone,
-  checked,
-  count,
-  selected,
-  onPress,
-  wide,
-}: {
-  id: string;
-  tone: Tone;
-  checked: boolean;
-  count: number;
-  selected: boolean;
-  onPress: (id: string) => void;
-  wide?: boolean;
-}) {
-  const building = buildings.find((item) => item.id === id);
-  const palette = {
-    green: { backgroundColor: colors.greenSoft, borderColor: colors.ink, color: colors.ink },
-    tight: { backgroundColor: colors.white, borderColor: colors.yellow, color: colors.ink },
-    muted: { backgroundColor: colors.cardMuted, borderColor: colors.line, color: colors.faint },
-    plain: { backgroundColor: colors.white, borderColor: colors.ink, color: colors.ink },
-  }[tone];
-
-  return (
-    <Pressable
-      onPress={() => onPress(id)}
-      style={[
-        styles.building,
-        wide && styles.buildingWide,
-        { backgroundColor: palette.backgroundColor, borderColor: palette.borderColor },
-        tone === 'tight' && styles.buildingTight,
-        selected && styles.buildingSelected,
-      ]}
-    >
-      <View style={[styles.badge, tone === 'muted' && styles.badgeMuted]}>
-        <Text style={[styles.badgeText, tone === 'muted' && styles.badgeTextMuted]}>{count}</Text>
-      </View>
-      <Text style={[styles.buildingName, { color: palette.color }]}>{checked ? '✓ ' : ''}{building?.name}</Text>
-    </Pressable>
-  );
-}
-
-function Legend({ swatch, label, dashed, hollow }: { swatch: string; label: string; dashed?: boolean; hollow?: boolean }) {
-  return (
-    <View style={styles.legendItem}>
-      <View
-        style={[
-          styles.legendDot,
-          { backgroundColor: hollow ? 'transparent' : swatch, borderColor: swatch },
-          dashed && styles.legendDashed,
-        ]}
+      <FixConflictSheet
+        visible={fixingId != null}
+        eventId={fixingId}
+        eventTitle={late?.title ?? ''}
+        onClose={() => setFixingId(null)}
+        onSwapped={() => {
+          setFixingId(null);
+          setToast(true);
+        }}
+        onKeep={() => setFixingId(null)}
       />
-      <Text style={styles.legendLabel}>{label}</Text>
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
+  mapColumn: { flex: 1, paddingHorizontal: 20, paddingBottom: 12 },
+  mapSlot: { flex: 1, marginHorizontal: -20, borderTopWidth: 1.5, borderTopColor: colors.ink },
   content: { paddingHorizontal: 20, paddingBottom: 12 },
   header: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: 8 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -441,13 +377,28 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
+    shadowColor: '#22201c',
+    shadowOffset: { width: 3, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
   freeCopy: { flex: 1 },
+  freeAside: { alignItems: 'flex-end' },
   freeLabel: { fontSize: 11, letterSpacing: 0.8, color: colors.muted },
   freeTitle: { marginTop: 2, fontSize: 22, color: colors.ink, fontFamily: 'Georgia' },
-  freeRule: { width: 1, alignSelf: 'stretch', backgroundColor: colors.line, marginHorizontal: 12 },
-  minutes: { fontSize: 28, color: colors.ink, fontFamily: 'Georgia', backgroundColor: colors.yellowBg },
-  freeHint: { color: colors.muted, marginTop: 2 },
+  freeRule: { width: 1.5, alignSelf: 'stretch', backgroundColor: '#ddd5c5', marginHorizontal: 12 },
+  minutes: { fontSize: 28, color: colors.ink, fontFamily: 'Georgia', backgroundColor: '#ffe37a' },
+  freeHint: { color: colors.muted, marginTop: 2, textAlign: 'right' },
+  conflictCard: { backgroundColor: '#fbe3d9' },
+  conflictLabel: { fontSize: 11, letterSpacing: 0.8, color: '#8f2f12' },
+  fix: {
+    backgroundColor: colors.ink,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    marginLeft: 8,
+  },
+  fixText: { color: colors.white, fontSize: 14, fontWeight: '600' },
   chips: { gap: 8, paddingVertical: 14 },
   chip: {
     borderWidth: 1.5,

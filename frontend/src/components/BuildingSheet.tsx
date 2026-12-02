@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { type DiscoveryEvent } from '../api';
+import { ApiError, type DiscoveryEvent } from '../api';
 import { campusBuildingId, type Building } from '../data';
 import { fitLabel, isOnSchedule, toneForFeasibility, useDay } from '../day';
 import { colors } from '../theme';
@@ -23,19 +23,26 @@ export function BuildingSheet({
   const day = useDay();
   const [busyId, setBusyId] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [overrideId, setOverrideId] = useState<number | null>(null);
   const listed = events
-    .filter((event) => campusBuildingId(event.building) === building?.id)
+    .filter((event) => campusBuildingId(event.building) === building?.id || event.building === building?.name)
     .sort((a, b) => a.start_time.localeCompare(b.start_time));
   const countLabel = listed.length === 1 ? '1 event here' : `${listed.length} events here`;
 
-  async function addEvent(eventId: number) {
+  async function addEvent(eventId: number, override = false) {
     setBusyId(eventId);
     try {
-      await day.add(eventId, true);
+      await day.add(eventId, override);
       setErrorMessage(null);
+      setOverrideId(null);
       onAdded();
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Could not add this event");
+      if (error instanceof ApiError && error.status === 409) {
+        setOverrideId(eventId);
+        setErrorMessage('Scheduling conflict');
+      } else {
+        setErrorMessage(error instanceof Error ? error.message : 'Could not add this event');
+      }
     } finally {
       setBusyId(null);
     }
@@ -64,10 +71,23 @@ export function BuildingSheet({
               added={isOnSchedule(day.schedule, event.event_id)}
               busy={busyId === event.event_id}
               onPress={() => onOpenEvent(String(event.event_id))}
-              onAdd={() => void addEvent(event.event_id)}
+              onAdd={() => {
+                const blocked = !day.isEmptyDay && (event.feasibility === 'wont_make_it' || event.feasibility === 'unknown');
+                if (blocked) {
+                  setOverrideId(event.event_id);
+                  setErrorMessage('Scheduling conflict');
+                  return;
+                }
+                void addEvent(event.event_id, false);
+              }}
             />
           ))}
           {errorMessage ? <Text style={styles.conflictText}>{errorMessage}</Text> : null}
+          {overrideId != null ? (
+            <Pressable style={styles.anyway} onPress={() => void addEvent(overrideId, true)}>
+              <Text style={styles.anywayText}>Add anyway</Text>
+            </Pressable>
+          ) : null}
           <Text style={styles.note}>
             {day.isEmptyDay
               ? "Add one to start your day. We'll check the walk to anything you add after it."
@@ -105,11 +125,11 @@ function EventRow({
         <Text style={styles.time}>{[floor, event.category].filter(Boolean).join(' · ')}</Text>
         {emptyDay ? null : <FitPill fit={toneForFeasibility(event.feasibility)} label={fitLabel(event)} />}
       </Pressable>
-      <Pressable onPress={onAdd} disabled={busy || added} style={[styles.plus, added ? styles.plusOff : styles.plusOn]}>
+      <Pressable onPress={onAdd} disabled={busy || added} style={[styles.plus, added || !reachable ? styles.plusOff : styles.plusOn]}>
         {busy ? (
           <ActivityIndicator color={colors.white} />
         ) : (
-          <Text style={[styles.plusMark, added ? styles.plusMarkOff : styles.plusMarkOn]}>{added ? '✓' : '+'}</Text>
+          <Text style={[styles.plusMark, added || !reachable ? styles.plusMarkOff : styles.plusMarkOn]}>{added ? '✓' : '+'}</Text>
         )}
       </Pressable>
     </View>

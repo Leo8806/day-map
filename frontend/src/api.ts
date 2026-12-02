@@ -155,7 +155,16 @@ export type DiscoveryEvent = {
   feasibility: Feasibility;
   spare_minutes: number | null;
   conflicts: {
-    warnings: { type: string; with?: string; source?: string; minutes?: number; shortfall_minutes?: number }[];
+    warnings: {
+      type: string;
+      with?: string;
+      source?: string;
+      minutes?: number;
+      shortfall_minutes?: number;
+      travel_minutes?: number;
+      buffer_minutes?: number;
+      available_minutes?: number;
+    }[];
     unverified_routes: { with?: string; reason?: string }[];
   };
 };
@@ -237,7 +246,17 @@ export type SubmittedEvent = {
 
 export type NewEvent = Pick<SubmittedEvent, 'title' | 'description' | 'location' | 'category' | 'start_time' | 'end_time'> & { speaker_messages?: boolean; registration_url?: string };
 
-export type CampusBuilding = { id: number; name: string; address: string };
+export type CampusBuilding = {
+  id: number;
+  name: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+};
+
+export const buildingsApi = {
+  list: () => api<CampusBuilding[]>('/buildings'),
+};
 
 export const eventsApi = {
   create: (event: NewEvent) => api<SubmittedEvent>('/events', { method: 'POST', body: event }),

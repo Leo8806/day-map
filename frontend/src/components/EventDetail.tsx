@@ -2,7 +2,7 @@ import { SocialPanel } from './SocialPanel';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { type DiscoveryEvent } from '../api';
+import { ApiError, type DiscoveryEvent } from '../api';
 import { fitLabel, useDay } from '../day';
 import { colors } from '../theme';
 import { campusRange } from '../time';
@@ -79,11 +79,22 @@ export function EventDetail({
         ) : (
           <>
             <Pressable
-              onPress={() => void save(event.event_id)}
+              onPress={() => {
+                const blocked = !emptyFit && (event.feasibility === 'wont_make_it' || event.feasibility === 'unknown');
+                void save(event.event_id, blocked || conflict != null);
+              }}
               disabled={busy}
               style={styles.add}
             >
-              {busy ? <ActivityIndicator color={colors.white} /> : <Text style={styles.addText}>Add to my day</Text>}
+              {busy ? (
+                <ActivityIndicator color={colors.white} />
+              ) : (
+                <Text style={styles.addText}>
+                  {!emptyFit && (event.feasibility === 'wont_make_it' || event.feasibility === 'unknown' || conflict)
+                    ? 'Add anyway'
+                    : 'Add to my day'}
+                </Text>
+              )}
             </Pressable>
           </>
         )}
@@ -91,14 +102,15 @@ export function EventDetail({
     </View>
   );
 
-  async function save(id: number) {
+  async function save(id: number, override: boolean) {
     setBusy(true);
     try {
-      await day.add(id, true);
+      await day.add(id, override);
       setConflict(null);
       onAdd();
     } catch (error) {
-      setConflict(error instanceof Error ? error.message : 'Could not add this event');
+      if (error instanceof ApiError && error.status === 409) setConflict('Scheduling conflict');
+      else setConflict(error instanceof Error ? error.message : 'Could not add this event');
     } finally {
       setBusy(false);
     }

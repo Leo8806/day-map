@@ -3,8 +3,10 @@ import { AppState } from 'react-native';
 
 import {
   ApiError,
+  buildingsApi,
   discoveryApi,
   scheduleApi,
+  type CampusBuilding,
   type DiscoveryEvent,
   type Feasibility,
   type ScheduleItem,
@@ -13,6 +15,7 @@ import { useCalendar } from './calendar';
 
 type DayValue = {
   events: DiscoveryEvent[];
+  buildings: CampusBuilding[];
   schedule: ScheduleItem[];
   loading: boolean;
   error: string | null;
@@ -28,6 +31,7 @@ const DayContext = createContext<DayValue | null>(null);
 export function DayProvider({ children }: { children: ReactNode }) {
   const calendar = useCalendar();
   const [events, setEvents] = useState<DiscoveryEvent[]>([]);
+  const [buildings, setBuildings] = useState<CampusBuilding[]>([]);
   const [schedule, setSchedule] = useState<ScheduleItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -35,9 +39,14 @@ export function DayProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      const [nextEvents, nextSchedule] = await Promise.all([discoveryApi.today(), scheduleApi.list()]);
+      const [nextEvents, nextSchedule, nextBuildings] = await Promise.all([
+        discoveryApi.today(),
+        scheduleApi.list(),
+        buildingsApi.list(),
+      ]);
       setEvents(nextEvents);
       setSchedule(nextSchedule);
+      setBuildings(nextBuildings);
       setError(null);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not load your day');
@@ -98,6 +107,7 @@ export function DayProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       events,
+      buildings,
       schedule,
       loading,
       error,
@@ -107,7 +117,7 @@ export function DayProvider({ children }: { children: ReactNode }) {
       remove,
       swap,
     }),
-    [events, schedule, loading, error, refresh, add, remove, swap],
+    [events, buildings, schedule, loading, error, refresh, add, remove, swap],
   );
 
   return <DayContext.Provider value={value}>{children}</DayContext.Provider>;
