@@ -98,122 +98,95 @@ day-map/
 
 The project structure may include additional backend services and routers as development continues.
 
-## Running the Frontend
+## Running the app
 
-Start the API first (see [Backend Setup](#backend-setup)). The phone loads events from that API. With both on the same Wi-Fi, the app uses the computer's address on port 8000.
+Run the API first, then open the app in **Expo Go** on a phone. Expo Go is the client this project uses. Google Calendar sign-in returns to an `exp://` link, which Expo Go opens. A simulator, a web tab, or a store build does not complete that return, so the calendar connection stays unfinished.
 
-### Expo Go
+The phone and the computer must be on the same Wi-Fi. The app then calls the API at that computer's address on port 8000.
 
-From the frontend directory:
+### 1. Backend
 
-```bash
-cd frontend
-npm install
-npx expo login
-```
-
-Sign in using the same Expo account used on your mobile device.
-
-1. Install Expo Go from the App Store or Google Play Store.
-2. Sign in to Expo Go.
-3. Connect your phone and computer to the same Wi-Fi network.
-4. Run:
-
-```bash
-npx expo start
-```
-
-5. Scan the QR code using your phone.
-
-On iPhone, use the Camera app. On Android, use the scanner inside Expo Go.
-
-### Xcode Simulator
-
-1. Install Xcode from the Mac App Store.
-2. Open Xcode once to finish setup.
-3. From the frontend directory, run:
-
-```bash
-npx expo start
-```
-
-4. Press `i` to launch the iOS Simulator.
-
-If the simulator does not start, run:
-
-```bash
-sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
-```
-
-## Backend Setup
-
-### 1. Create a Virtual Environment
-
-Navigate to the backend directory:
+From `backend/`, create the virtual environment once, install dependencies, and copy the environment file:
 
 ```bash
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
-```
-
-On Windows:
-
-```bash
-.venv\Scripts\activate
-```
-
-If a virtual environment already exists, activate it without recreating it.
-
-### 2. Install Dependencies
-
-```bash
 pip install -r requirements.txt
-```
-
-### 3. Configure Environment Variables
-
-Copy the example file. The server loads `backend/.env` on startup.
-
-```bash
 cp .env.example .env
 ```
 
-Generate a signing key and set `DAYMAP_SECRET_KEY` in that file:
+On Windows, activate with `.venv\Scripts\activate`. If `.venv` already exists, activate it and skip creating it again.
+
+Set `DAYMAP_SECRET_KEY` in `backend/.env`. Generate one with:
 
 ```bash
 python3 -c 'import secrets; print(secrets.token_hex(32))'
 ```
 
-Keep the same key across restarts. A variable exported in the terminal is used in place of the value in the file. Walking routes use the public Valhalla server unless `DAYMAP_VALHALLA_URL` is set.
+Keep that same key across restarts. A value exported in the terminal replaces the one in the file. Never commit `.env`.
 
-Never commit secret keys or `.env` files to GitHub.
+Walking routes use the public Valhalla server unless `DAYMAP_VALHALLA_URL` is set. Do not set `DAYMAP_ROUTING_PROVIDER=google`.
 
-### 4. Start the Backend
-
-From the backend directory, in its own terminal:
+Start the API in its own terminal, from `backend/`, with the virtual environment active:
 
 ```bash
 uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-`--host 0.0.0.0` lets a phone on the same Wi-Fi reach the API. On this computer the API is at:
+`--host 0.0.0.0` is what lets the phone reach the API. On this computer the API is at http://127.0.0.1:8000, the docs are at http://127.0.0.1:8000/docs, and the health check is http://127.0.0.1:8000/health.
 
-http://127.0.0.1:8000
+The first start creates `backend/daymap.db` if it is missing and writes today's seven campus events plus Houston Hall, Huntsman Hall, Towne Building, Van Pelt Library, and Levine Hall. A new account starts with an empty day. The database stays on that computer and is not committed. Restart the API after any `.env` change.
 
-Interactive API documentation:
+### 2. Google Calendar
 
-http://127.0.0.1:8000/docs
+Calendar sync is already in the app. It reads the user's primary Google Calendar and never writes to it. Sync runs when the app opens, when it returns to the foreground, and when Profile's **Sync with Google Calendar** is tapped. Imported events show on My Day as fixed blocks and count when Day Map checks whether a campus event fits.
 
-Health check:
+Until the Google values below are filled in, Profile says **Not set up yet** and Connect does nothing useful. Full notes, including the troubleshooting table, are in [backend/GOOGLE_CALENDAR_SETUP.md](backend/GOOGLE_CALENDAR_SETUP.md).
 
-http://127.0.0.1:8000/health
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a project.
+2. Enable the **Google Calendar API** under APIs & Services → Library.
+3. On the OAuth consent screen, choose External, name the app Day Map, and add the scope `https://www.googleapis.com/auth/calendar.events.readonly`. Under Test users, add every Google account that will connect. While the app is in Testing, only those accounts can sign in.
+4. Create an OAuth client ID of type **Web application**. Set the authorized redirect URI to `http://localhost:8000/google-calendar/callback`.
+5. Put the client id and secret in `backend/.env`, and generate the token key:
 
-Starting the API creates `backend/daymap.db` when that file is missing. It writes today's seven campus events and the buildings they use: Houston Hall, Huntsman Hall, Towne Building, Van Pelt Library, and Levine Hall. A new account starts with an empty day. The database file stays on that computer and is not committed.
+```bash
+python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+```
+
+```text
+GOOGLE_CLIENT_ID=....apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=...
+GOOGLE_REDIRECT_URI=http://localhost:8000/google-calendar/callback
+GOOGLE_TOKEN_ENCRYPTION_KEY=...
+```
+
+`DAYMAP_APP_REDIRECT_PREFIXES` in `.env.example` already allows the `exp://` link Expo Go uses. Leave it as copied unless you change the app scheme.
+
+Restart the API after saving `.env`.
+
+### 3. Expo Go
+
+Install Expo Go from the App Store or Google Play. Sign in to Expo Go with an Expo account.
+
+From `frontend/` (the repo root has no `package.json`, so Expo will not start there):
+
+```bash
+cd frontend
+npm install
+npx expo login
+npx expo start
+```
+
+`npx expo login` must use the same Expo account as the phone. Scan the QR code: the iPhone Camera app, or the scanner inside Expo Go on Android.
+
+Sign up in the app. On Profile, tap **Connect Google Calendar**. Google shows an "app isn't verified" warning while the project is in Testing; choose Continue. Expo Go opens again, and the first sync has already run. **Sync with Google Calendar** pulls later changes. **Disconnect** removes the imported events.
+
+On an iPhone, Expo Go draws Apple Maps. Android Expo Go draws Google Maps. Do not add a Google Maps API key to the app. The map still places a pin on each building that has coordinates.
 
 ## Importing Penn Engineering Events
 
-The seven events written at startup are enough to use the map. This importer adds events from the Penn Engineering Events Calendar on top of those.
+These commands are optional. Run them from `backend/` with the virtual environment active. The seven events written at startup are enough to use the map. This importer adds events from the Penn Engineering Events Calendar on top of those.
 
 The importer retrieves available event information, including:
 
@@ -467,12 +440,7 @@ Sign-in, the map, event details, My Day, walking times, and conflict swaps are c
 
 ### Google Calendar
 
-- Configure Google Cloud credentials
-- Set up OAuth consent and redirect URLs
-- Connect Google Calendar accounts
-- Implement and validate automatic calendar synchronization
-
-Manual `.ics` import/export is available as a fallback.
+Read-only sync is implemented. Connecting it still needs the Google Cloud project and the four values in `backend/.env`, using the steps in [Running the app](#running-the-app). Open the app in Expo Go. A simulator or a web tab does not finish the return from Google.
 
 ### Notifications
 
