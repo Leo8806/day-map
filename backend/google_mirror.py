@@ -18,6 +18,7 @@ back; Day Map stays the source of truth for its own items.
 import threading
 from collections import defaultdict
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from urllib.parse import quote
 
 import requests
@@ -92,22 +93,31 @@ def _mark_needs_reconnect(db, connection: GoogleCalendarConnection) -> None:
     db.commit()
 
 
+CAMPUS_TZ = ZoneInfo("America/New_York")
+
+
 def _pending(db, user_id: int) -> list[tuple[object, dict]]:
-    """Upcoming Day Map items without a Google copy, soonest first."""
+    """Day Map items from today onward without a Google copy, soonest first.
+
+    Items earlier today count too: the map lists all of today's events, so something
+    added after it ended should still show up in Google Calendar.
+    """
     now = gc.utc_now()
+    start_of_today = (datetime.now(CAMPUS_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+                      .astimezone(timezone.utc).replace(tzinfo=None))
     horizon = now + gc.KEEP_FUTURE
     items: list[tuple[object, dict]] = []
     rows = db.execute(
         select(ScheduledEvent, Event).join(Event, Event.id == ScheduledEvent.event_id).where(
             ScheduledEvent.user_id == user_id, ScheduledEvent.google_event_id.is_(None),
-            Event.end_time > now, Event.start_time < horizon))
+            Event.end_time > start_of_today, Event.start_time < horizon))
     for scheduled, event in rows:
         items.append((scheduled, event_body(event.title, event.location, event.description,
                                             event.start_time, event.end_time, "event", event.id)))
     commitments = db.scalars(select(CalendarCommitment).where(
         CalendarCommitment.user_id == user_id, CalendarCommitment.source == "manual",
         CalendarCommitment.google_event_id.is_(None),
-        CalendarCommitment.end_time > now, CalendarCommitment.start_time < horizon))
+        CalendarCommitment.end_time > start_of_today, CalendarCommitment.start_time < horizon))
     for commitment in commitments:
         items.append((commitment, event_body(commitment.title, commitment.location, "",
                                              commitment.start_time, commitment.end_time,

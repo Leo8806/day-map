@@ -77,6 +77,23 @@ class GoogleMirrorTests(unittest.TestCase):
         self.assertEqual(request.call_count, 2)
 
     @patch.object(gm.requests, "request")
+    def test_copies_items_from_earlier_today_but_not_yesterday(self, request, _token):
+        now = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+        midnight = (datetime.now(gm.CAMPUS_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+                    .astimezone(timezone.utc).replace(tzinfo=None))
+        if now - midnight < timedelta(minutes=3):
+            self.skipTest("Too close to midnight in Philadelphia for an 'earlier today' item")
+        self.db.delete(self.scheduled)
+        self.commitment.start_time, self.commitment.end_time = now - timedelta(minutes=2), now - timedelta(minutes=1)
+        self.db.add(CalendarCommitment(user_id=self.user_id, title="Yesterday", source="manual",
+                                       start_time=midnight - timedelta(hours=2),
+                                       end_time=midnight - timedelta(hours=1)))
+        self.db.commit()
+        request.return_value = response(body={"id": "g-today"})
+        self.assertEqual(gm.reconcile(self.user_id, self.Session), 1)
+        self.assertEqual(request.call_args.kwargs["json"]["summary"], "Gym")
+
+    @patch.object(gm.requests, "request")
     def test_read_only_connection_copies_nothing(self, request, _token):
         self.connection.scopes = gc.READONLY_SCOPE
         self.db.commit()

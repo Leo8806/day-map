@@ -16,7 +16,10 @@ import { ApiError, calendarApi, type CalendarStatus, type Commitment } from './a
 
 // Opening the app re-syncs Google Calendar (Day Map spec: "sync on app open"),
 // but not more than once in this window.
-const AUTO_SYNC_MIN_GAP_MS = 2 * 60 * 1000;
+const AUTO_SYNC_MIN_GAP_MS = 15 * 1000;
+// While the app stays open, pick up changes made in Google Calendar this often.
+// Incremental syncs only fetch what changed, so this is cheap.
+const BACKGROUND_SYNC_INTERVAL_MS = 60 * 1000;
 
 type CalendarState = {
   status: CalendarStatus | null;
@@ -43,6 +46,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const lastAutoSync = useRef(0);
+  const inFlight = useRef(false);
 
   const refresh = useCallback(async () => {
     const [nextStatus, nextCommitments] = await Promise.all([calendarApi.status(), calendarApi.commitments()]);
@@ -72,26 +76,48 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     }
   }, [refresh]);
 
+  // A sync with no visible spinner or message. Status (and with it the map and
+  // My Day, which reload when last_synced_at changes) only updates when Google
+  // actually had changes, so an idle minute does not reload every screen.
+  const quietSync = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try {
+      const current = await calendarApi.status();
+      if (!current.connected) {
+        setStatus(current);
+        setCommitments(await calendarApi.commitments());
+        return;
+      }
+      const result = await calendarApi.sync();
+      if (result.mode === 'full' || result.added + result.updated + result.removed > 0) await refresh();
+    } catch {
+      // Failures show on the Profile tab the next time it refreshes.
+    } finally {
+      inFlight.current = false;
+    }
+  }, [refresh]);
+
   const autoSync = useCallback(async () => {
     if (Date.now() - lastAutoSync.current < AUTO_SYNC_MIN_GAP_MS) return;
     lastAutoSync.current = Date.now();
-    try {
-      const current = await calendarApi.status();
-      setStatus(current);
-      if (current.connected) await sync();
-      else setCommitments(await calendarApi.commitments());
-    } catch {
-      // Background sync failures are shown in the profile screen when it refreshes.
-    }
-  }, [sync]);
+    await quietSync();
+  }, [quietSync]);
 
-  // Sync when the app opens and whenever it comes back to the foreground.
+  // Sync when the app opens, whenever it comes back to the foreground, and
+  // every minute while it stays open.
   useEffect(() => {
     void autoSync();
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') void autoSync();
     });
-    return () => subscription.remove();
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') void autoSync();
+    }, BACKGROUND_SYNC_INTERVAL_MS);
+    return () => {
+      subscription.remove();
+      clearInterval(timer);
+    };
   }, [autoSync]);
 
   const connect = useCallback(async () => {
