@@ -12,6 +12,8 @@ import {
   View,
 } from 'react-native';
 
+import { Ionicons } from '@expo/vector-icons';
+
 import { useAuth } from '../auth';
 import { colors } from '../theme';
 
@@ -23,6 +25,7 @@ export function AuthScreen() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -30,6 +33,7 @@ export function AuthScreen() {
 
   function switchMode(next: Mode) {
     setMode(next);
+    setConfirmPassword('');
     setError(null);
   }
 
@@ -38,6 +42,7 @@ export function AuthScreen() {
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) return 'Enter a valid email address.';
     if (signingUp && password.length < 8) return 'Use at least 8 characters for your password.';
     if (!password) return 'Enter your password.';
+    if (signingUp && password !== confirmPassword) return 'Passwords do not match.';
     return null;
   }
 
@@ -104,6 +109,7 @@ export function AuthScreen() {
             textContentType="emailAddress"
           />
           <Field
+            key={mode}
             label="PASSWORD"
             value={password}
             onChangeText={setPassword}
@@ -112,9 +118,23 @@ export function AuthScreen() {
             autoCapitalize="none"
             autoComplete={signingUp ? 'new-password' : 'current-password'}
             textContentType={signingUp ? 'newPassword' : 'password'}
-            onSubmitEditing={submit}
-            returnKeyType="go"
+            onSubmitEditing={signingUp ? undefined : submit}
+            returnKeyType={signingUp ? "next" : "go"}
           />
+          {signingUp && (
+            <Field
+              label="CONFIRM PASSWORD"
+              value={confirmPassword}
+              onChangeText={setConfirmPassword}
+              placeholder="Re-enter your password"
+              secureTextEntry
+              autoCapitalize="none"
+              autoComplete="new-password"
+              textContentType="newPassword"
+              onSubmitEditing={submit}
+              returnKeyType="go"
+            />
+          )}
 
           {error ? (
             <View style={styles.error}>
@@ -152,16 +172,31 @@ export function AuthScreen() {
 
 function Field({ label, ...input }: { label: string } & ComponentProps<typeof TextInput>) {
   const [focused, setFocused] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const isPassword = input.secureTextEntry === true;
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
+      <View style={styles.inputWrap}>
       <TextInput
         {...input}
+        secureTextEntry={isPassword && !visible}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         placeholderTextColor={colors.faint}
-        style={[styles.input, focused && styles.inputFocused]}
+        style={[styles.input, focused && styles.inputFocused, isPassword && styles.passwordInput]}
       />
+      {isPassword && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={visible ? 'Hide password' : 'Show password'}
+          onPress={() => setVisible(v => !v)}
+          style={styles.eye}
+        >
+          <Ionicons name={visible ? 'eye-off-outline' : 'eye-outline'} size={22} color={colors.muted} />
+        </Pressable>
+      )}
+      </View>
     </View>
   );
 }
@@ -199,6 +234,9 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: colors.ink,
   },
+  inputWrap: { position: 'relative', justifyContent: 'center' },
+  passwordInput: { paddingRight: 54 },
+  eye: { position: 'absolute', right: 4, top: 0, bottom: 0, width: 44, alignItems: 'center', justifyContent: 'center' },
   inputFocused: { borderColor: colors.ink },
   error: { marginTop: 16, backgroundColor: colors.dangerBg, borderRadius: 12, padding: 12 },
   errorText: { color: colors.danger, fontSize: 14, lineHeight: 20 },

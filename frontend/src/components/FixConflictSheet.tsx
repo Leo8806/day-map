@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { ApiError, discoveryApi, type DiscoveryEvent } from '../api';
+import { ApiError, isOverlapError, discoveryApi, type DiscoveryEvent } from '../api';
 import { fitLabel, useDay } from '../day';
 import { colors } from '../theme';
 import { campusRange } from '../time';
@@ -68,7 +68,7 @@ export function FixConflictSheet({
     } catch (caught) {
       const message = caught instanceof ApiError ? caught.message : 'Could not swap this event';
       setError(message);
-      setCanOverride(caught instanceof ApiError && caught.status === 409 && !message.toLowerCase().includes('already scheduled'));
+      setCanOverride(isOverlapError(caught));
     } finally {
       swapping.current = false;
       setBusy(false);
@@ -84,8 +84,8 @@ export function FixConflictSheet({
           <View style={styles.heading}>
             <View style={styles.headingCopy}>
               <Text style={styles.kicker}>INSTEAD OF {eventTitle.toUpperCase()}</Text>
-              <Text style={styles.title}>{options.length === 1 ? '1 thing you can make.' : `${options.length} things you can make.`}</Text>
-              <Text style={styles.sub}>Same gap. A little more breathing room.</Text>
+              <Text style={styles.title}>{options.length === 1 ? '1 alternative' : `${options.length} alternatives`}</Text>
+              <Text style={styles.sub}>Alternatives avoid existing calendar conflicts. Unknown walking times are labeled.</Text>
             </View>
             <Pressable onPress={onClose} style={styles.close}>
               <Text style={styles.closeMark}>×</Text>
@@ -94,7 +94,7 @@ export function FixConflictSheet({
 
           {loading ? <ActivityIndicator color={colors.ink} /> : null}
           {error ? <Text style={styles.error}>{error}</Text> : null}
-          {!loading && options.length === 0 && !error ? <Text style={styles.sub}>Nothing else fits this gap.</Text> : null}
+          {!loading && options.length === 0 && !error ? <Text style={styles.sub}>No conflict-free alternatives found.</Text> : null}
 
           {options.map((option) => (
             <Pressable

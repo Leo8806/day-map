@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import requests
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -18,7 +18,6 @@ from schemas import (ScheduleAddInput, ScheduleCheckInput, CommitmentInput,
                      TravelPreferencesInput, BuildingInput)
 
 from routers.community import blocked
-import google_mirror
 
 router = APIRouter(tags=["planning"])
 
@@ -219,8 +218,12 @@ def approved_event(db: Session, event_id: int) -> Event:
 
 
 @router.get("/schedule")
-def get_schedule(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def get_schedule(user: User = Depends(get_current_user), db: Session = Depends(get_db), start: datetime | None = None, end: datetime | None = None):
     items = commitments(db, user.id)
+    if start is not None:
+        items = [x for x in items if x["end_time"] > utc(start)]
+    if end is not None:
+        items = [x for x in items if x["start_time"] < utc(end)]
     rendered = []
     for index, item in enumerate(items):
         rendered.append({
@@ -240,29 +243,23 @@ def check_conflict(body: ScheduleCheckInput, user: User = Depends(get_current_us
 
 
 @router.post("/schedule/events", status_code=201)
-def add_to_schedule(body: ScheduleAddInput, background_tasks: BackgroundTasks,
-                    user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def add_to_schedule(body: ScheduleAddInput, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     event = approved_event(db, body.event_id)
     if db.scalar(select(ScheduledEvent).where(ScheduledEvent.user_id == user.id, ScheduledEvent.event_id == event.id)):
         raise HTTPException(409, "Event already scheduled")
     report = conflict_report(db, user.id, event_data(event))
-    if report["warnings"] and not body.override_conflicts:
+    if any(w["type"] == "time_overlap" for w in report["warnings"]) and not body.override_conflicts:
         raise HTTPException(409, {"message": "Scheduling conflict; set override_conflicts=true to add anyway", **report})
-    if report["unverified_routes"] and not body.override_conflicts:
-        raise HTTPException(409, {"message": "Travel feasibility could not be verified; confirm to add anyway", **report})
     db.add(ScheduledEvent(user_id=user.id, event_id=event.id, conflict_overridden=body.override_conflicts))
     db.commit()
-    background_tasks.add_task(google_mirror.reconcile, user.id)
     return {"message": "Event added to schedule", "event_id": event.id, "conflicts": report}
 
 
 @router.delete("/schedule/events/{event_id}")
-def remove_from_schedule(event_id: int, background_tasks: BackgroundTasks,
-                         user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def remove_from_schedule(event_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     row = db.scalar(select(ScheduledEvent).where(ScheduledEvent.user_id == user.id, ScheduledEvent.event_id == event_id))
     if not row:
         raise HTTPException(404, "Scheduled event not found")
-    background_tasks.add_task(google_mirror.delete_remote, user.id, [row.google_event_id])
     db.delete(row); db.commit()
     return {"message": "Event removed from schedule"}
 
@@ -298,43 +295,24 @@ def add_building(body: BuildingInput, admin: User = Depends(get_current_admin), 
 
 
 @router.post("/calendar/commitments", status_code=201)
-def add_commitment(body: CommitmentInput, background_tasks: BackgroundTasks,
-                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    rows = [CalendarCommitment(user_id=user.id, title=body.title, location=body.location,
-                               start_time=utc(start), end_time=utc(end)) for start, end in body.occurrences()]
-    db.add_all(rows); db.commit()
-    background_tasks.add_task(google_mirror.reconcile, user.id)
-    c = rows[0]; db.refresh(c)
+def add_commitment(body: CommitmentInput, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    c = CalendarCommitment(user_id=user.id, title=body.title, location=body.location,
+                           start_time=utc(body.start_time), end_time=utc(body.end_time))
+    db.add(c); db.commit(); db.refresh(c)
     return {**commitment_data(c), "start_time": iso(c.start_time), "end_time": iso(c.end_time)}
 
 
 @router.get("/calendar/commitments")
 def list_commitments(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return [{**commitment_data(c), "start_time": iso(c.start_time), "end_time": iso(c.end_time)}
-            for c in db.scalars(select(CalendarCommitment).where(CalendarCommitment.user_id == user.id)).all()]
-
-
-@router.put("/calendar/commitments/{commitment_id}")
-def edit_commitment(commitment_id: int, body: CommitmentInput, background_tasks: BackgroundTasks,
-                    user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    c = db.get(CalendarCommitment, commitment_id)
-    if c is None or c.user_id != user.id or c.source != "manual":
-        raise HTTPException(404, "Manual commitment not found")
-    c.title, c.location = body.title, body.location
-    c.start_time, c.end_time = utc(body.start_time), utc(body.end_time)
-    db.commit(); db.refresh(c)
-    background_tasks.add_task(google_mirror.update_remote, user.id, c.id)
-    return {**commitment_data(c), "start_time": iso(c.start_time), "end_time": iso(c.end_time)}
+            for c in db.scalars(select(CalendarCommitment).where(CalendarCommitment.user_id == user.id).order_by(CalendarCommitment.start_time, CalendarCommitment.id)).all()]
 
 
 @router.delete("/calendar/commitments/{commitment_id}")
-def delete_commitment(commitment_id: int, background_tasks: BackgroundTasks,
-                      user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def delete_commitment(commitment_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     c = db.get(CalendarCommitment, commitment_id)
     if c is None or c.user_id != user.id:
         raise HTTPException(404, "Commitment not found")
-    if c.source == "manual":
-        background_tasks.add_task(google_mirror.delete_remote, user.id, [c.google_event_id])
     db.delete(c); db.commit()
     return {"message": "Commitment deleted"}
 

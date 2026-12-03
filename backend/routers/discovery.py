@@ -4,8 +4,7 @@ All timestamps in database are naive UTC. Routes may be unavailable; never
 represent unknown travel time as a confirmed fit.
 """
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
-import google_mirror
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -134,7 +133,8 @@ def alternatives(event_id: int, limit: int = Query(10, ge=1, le=50),
     events = db.scalars(select(Event).where(Event.status == "approved", Event.id != event_id,
                 Event.start_time >= window_start, Event.end_time <= window_end).limit(500)).all()
     events = [event for event in events if event.id not in scheduled_ids]
-    return rank(events, user, db, existing, include_unreachable=False)[:limit]
+    return [row for row in rank(events, user, db, existing, include_unreachable=True)
+            if not row["conflicts"]["warnings"]][:limit]
 
 
 @router.get("/feasibility/{event_id}")
@@ -175,7 +175,7 @@ class SwapInput(BaseModel):
 
 
 @router.post("/swap/{event_id}")
-def swap_event(event_id: int, body: SwapInput, background_tasks: BackgroundTasks,
+def swap_event(event_id: int, body: SwapInput,
                user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Atomically replace a scheduled event with an approved alternative."""
     original = db.scalar(select(ScheduledEvent).where(
@@ -192,12 +192,10 @@ def swap_event(event_id: int, body: SwapInput, background_tasks: BackgroundTasks
         raise HTTPException(409, "Replacement is already scheduled")
     others = [x for x in commitments(db, user.id) if not (x["source"] == "daymap" and x["id"] == event_id)]
     report = evaluate(db, user, replacement, others)
-    if (report["warnings"] or report["unverified_routes"]) and not body.override_conflicts:
+    if any(w["type"] == "time_overlap" for w in report["warnings"]) and not body.override_conflicts:
         raise HTTPException(409, {"message": "Replacement has conflicts or unverified travel", **report})
-    background_tasks.add_task(google_mirror.delete_remote, user.id, [original.google_event_id])
     db.delete(original)
     db.add(ScheduledEvent(user_id=user.id, event_id=replacement.id,
                           conflict_overridden=body.override_conflicts))
     db.commit()
-    background_tasks.add_task(google_mirror.reconcile, user.id)
     return {"removed_event_id": event_id, "added_event_id": replacement.id, "conflicts": report}
