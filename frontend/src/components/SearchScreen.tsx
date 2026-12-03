@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { buildings, campusBuildingId, recentSearches } from '../data';
-import { currentWalkLabel, fitLabel, useDay } from '../day';
+import { fitLabel, useDay } from '../day';
 import type { DiscoveryEvent } from '../api';
 import { colors } from '../theme';
 import { campusRange } from '../time';
@@ -94,7 +94,6 @@ function ResultCard({ event, onPress }: { event: DiscoveryEvent; onPress: () => 
         {building?.name || event.location} · {time}
       </Text>
       <View style={[styles.pill, missed && styles.pillMissed]}>
-        {currentWalkLabel(event) && <Text style={{color:colors.muted,fontSize:12}}>{currentWalkLabel(event)}</Text>}
         <Text style={[styles.pillText, missed && styles.pillTextMissed]}>{fitLabel(event)}</Text>
       </View>
     </Pressable>

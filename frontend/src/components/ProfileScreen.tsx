@@ -5,7 +5,6 @@ import { api } from '../api';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Switch, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { useDay } from '../day';
 import { useAuth } from '../auth';
 import { useCalendar } from '../calendar';
 import { colors } from '../theme';
@@ -17,7 +16,6 @@ const UPCOMING_LIMIT = 3;
 export function ProfileScreen({ onFilters }: { onFilters:()=>void }) {
   const { user, signOut } = useAuth();
   const calendar = useCalendar();
-  const day = useDay();
   const [settings,setSettings]=useState(false);
   const [section,setSection]=useState<'friends'|'requests'|'messages'|'events'|null>(null);
   const [badges,setBadges]=useState({requests:0,messages:0});
@@ -37,7 +35,7 @@ export function ProfileScreen({ onFilters }: { onFilters:()=>void }) {
   const now = Date.now();
   const upcoming = calendar.commitments
     .filter((item) => item.source === 'google' && new Date(item.end_time).getTime() > now)
-    .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time))
+    .sort((a, b) => a.start_time.localeCompare(b.start_time))
     .slice(0, UPCOMING_LIMIT);
 
   return (
@@ -156,7 +154,6 @@ export function ProfileScreen({ onFilters }: { onFilters:()=>void }) {
       <Text style={styles.section}>PRIVACY</Text>
       <View style={styles.card}><Text style={styles.flex}>Public profile</Text><Switch disabled={privacy===null} value={!!privacy} onValueChange={v=>void api<{discoverable:boolean}>('/users/me/privacy',{method:'PATCH',body:{discoverable:v}}).then(p=>setPrivacy(p.discoverable)).catch(e=>setPrivacyError(String(e)))}/></View>
       {privacyError?<Text style={styles.error}>{privacyError}</Text>:null}
-      <View style={styles.card}><Text style={styles.flex}>Use live location for walking estimates</Text><Switch value={day.locationEnabled} onValueChange={day.setLocationEnabled}/></View>
       <Text style={styles.section}>NOTIFICATIONS</Text>
       <View style={styles.notificationGroup}>
         <View style={styles.notificationItem}>

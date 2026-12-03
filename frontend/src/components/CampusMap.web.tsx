@@ -2,7 +2,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { CampusBuilding, DiscoveryEvent, ScheduleItem } from '../api';
 import { buildings, campusBuildingId } from '../data';
-import { useDay } from '../day';
 import { colors } from '../theme';
 
 type Tone = 'green' | 'tight' | 'muted' | 'plain';
@@ -39,15 +38,13 @@ export function CampusMap({
   events,
   catalog,
   schedule,
-  buildings: campusPlaces,
   isEmptyDay,
   reachableOnly,
   fittingLeft,
   selectedId,
   onSelectBuilding,
 }: CampusMapProps) {
-  const day = useDay();
-  const atBuilding = (id: string) => events.filter((event) => (campusBuildingId(event.building) === id || event.building === id));
+  const atBuilding = (id: string) => events.filter((event) => campusBuildingId(event.building) === id);
   function toneFor(id: string) {
     if (isEmptyDay) return 'plain' as const;
     return buildingTone(atBuilding(id), reachableOnly);
@@ -80,9 +77,11 @@ export function CampusMap({
           <BuildingBlock id="towne" tone={toneFor('towne')} checked={scheduledBuildings.has('towne')} count={atBuilding('towne').length} selected={selectedId === 'towne'} onPress={onSelectBuilding} wide />
           <BuildingBlock id="levine" tone={toneFor('levine')} checked={scheduledBuildings.has('levine')} count={atBuilding('levine').length} selected={selectedId === 'levine'} onPress={onSelectBuilding} />
         </View>
-        <Text style={styles.hereText}>{day.userPoint ? "Live location enabled · walking estimates available" : "Campus schematic · not to scale"}</Text>
+        <View style={styles.here}>
+          <View style={styles.hereDot} />
+          <Text style={styles.hereText}>you are here</Text>
+        </View>
       </View>
-      <View style={{flexDirection:"row",flexWrap:"wrap",gap:8,marginTop:8}}>{campusPlaces.filter(b=>!buildings.some(x=>x.id===campusBuildingId(b.name)) && atBuilding(b.name).length>0).map(b=><View key={b.id} style={{width:"30%",flexGrow:1}}><BuildingBlock id={b.name} tone={toneFor(b.name)} checked={false} count={atBuilding(b.name).length} selected={selectedId===b.name} onPress={onSelectBuilding}/></View>)}</View>
       {isEmptyDay ? null : (
         <View style={styles.legend}>
           <Legend swatch={colors.green} label="fits" />
@@ -141,7 +140,7 @@ function BuildingBlock({
       <View style={[styles.badge, tone === 'muted' && styles.badgeMuted]}>
         <Text style={[styles.badgeText, tone === 'muted' && styles.badgeTextMuted]}>{count}</Text>
       </View>
-      <Text style={[styles.buildingName, { color: palette.color }]}>{checked ? '✓ ' : ''}{building?.name ?? id}</Text>
+      <Text style={[styles.buildingName, { color: palette.color }]}>{checked ? '✓ ' : ''}{building?.name}</Text>
     </Pressable>
   );
 }

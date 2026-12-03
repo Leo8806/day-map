@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import * as Location from 'expo-location';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 
 import { ApiError, discoveryApi, type DiscoveryEvent } from '../api';
 import { campusBuildingId } from '../data';
-import { currentWalkLabel, fitLabel, useDay } from '../day';
+import { fitLabel, useDay } from '../day';
 import { colors } from '../theme';
 import { campusClock, campusRange } from '../time';
 import type { CampusMapProps } from './CampusMap.web';
@@ -97,8 +98,8 @@ export function CampusMap({
 }: CampusMapProps) {
   const day = useDay();
   const mapRef = useRef<MapView>(null);
-  const userPoint = day.userPoint;
-  const located = day.locationEnabled && userPoint != null;
+  const [located, setLocated] = useState(false);
+  const [userPoint, setUserPoint] = useState<{ latitude: number; longitude: number } | null>(null);
   const [paintPins, setPaintPins] = useState(true);
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -106,6 +107,30 @@ export function CampusMap({
   const [notice, setNotice] = useState<string | null>(null);
   const [alternatives, setAlternatives] = useState<DiscoveryEvent[]>([]);
   const [loadingAlts, setLoadingAlts] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const result = await Location.requestForegroundPermissionsAsync();
+        if (!active) return;
+        if (result.status !== 'granted') {
+          setLocated(false);
+          return;
+        }
+        setLocated(true);
+        const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        if (active) {
+          setUserPoint({ latitude: position.coords.latitude, longitude: position.coords.longitude });
+        }
+      } catch {
+        if (active) setLocated(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const shown = reachableOnly
     ? events.filter((event) => event.feasibility === 'fits' || event.feasibility === 'tight')
@@ -191,7 +216,6 @@ export function CampusMap({
   }
 
   function recenter() {
-    if (!day.locationEnabled) { day.setLocationEnabled(true); return; }
     const region = userPoint
       ? { ...userPoint, latitudeDelta: 0.012, longitudeDelta: 0.012 }
       : CAMPUS;
@@ -368,7 +392,7 @@ export function CampusMap({
                   <Pressable onPress={() => onOpenEvent(String(event.event_id))} style={styles.miniCopy}>
                     <Text style={styles.miniTime}>{campusRange(event.start_time, event.end_time)}</Text>
                     <Text style={styles.miniTitle} numberOfLines={1}>{event.title}</Text>
-                    <Text style={styles.badge}>{currentWalkLabel(event) ?? (saved ? 'on your day' : isEmptyDay ? 'fits' : fitLabel(event))}</Text>
+                    <Text style={styles.badge}>{saved ? 'on your day' : isEmptyDay ? 'fits' : fitLabel(event)}</Text>
                   </Pressable>
                   <Pressable
                     style={[styles.miniPlus, saved && styles.miniPlusSaved]}
@@ -440,7 +464,7 @@ function EventPreview({
 }) {
   const blocked = !onDay && !emptyDay && (event.feasibility === 'wont_make_it' || event.feasibility === 'unknown');
   const sentence = fitSentence(event, catalog);
-  const badge = onDay ? 'on your day' : currentWalkLabel(event) ?? badgeText(event, emptyDay);
+  const badge = onDay ? 'on your day' : badgeText(event, emptyDay);
   return (
     <View>
       <View style={styles.cardHead}>

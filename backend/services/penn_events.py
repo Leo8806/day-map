@@ -193,12 +193,12 @@ def parse_event(url):
             location_data = item.get("location", {})
 
             if isinstance(location_data, dict):
-                address = location_data.get("address")
-                if isinstance(address, dict):
-                    address = address.get("streetAddress")
-                location = ", ".join(dict.fromkeys(str(v).strip() for v in (location_data.get("name"), address) if v and isinstance(v, str))) or "Location not specified"
+                location = location_data.get(
+                    "name",
+                    "Penn Engineering"
+                )
             else:
-                location = location_data.strip() if isinstance(location_data, str) and location_data.strip() else "Location not specified"
+                location = "Penn Engineering"
 
             return {
                 "title": title[:200],

@@ -71,6 +71,7 @@ export function MapScreen() {
   );
   const others = visibleEvents.filter((event) => {
     if (!event.building) return true;
+    if (Platform.OS === 'web') return campusBuildingId(event.building) == null;
     const place = day.buildings.find((building) => building.name === event.building);
     return place == null || place.latitude == null || place.longitude == null;
   });
@@ -138,8 +139,6 @@ export function MapScreen() {
         </View>
 
         <Pressable accessibilityRole="button" onPress={()=>setSearching(true)} style={{flexDirection:'row',alignItems:'center',gap:10,padding:12,borderWidth:1,borderColor:colors.line,borderRadius:12,backgroundColor:colors.white,marginBottom:12}}><Ionicons name="search" size={20} color={colors.muted}/><Text style={{color:colors.muted}}>Search events, locations, categories</Text></Pressable>
-        <View style={{flexDirection:'row',alignItems:'center',gap:8,marginBottom:8}}><Pressable onPress={()=>day.setLocationEnabled(!day.locationEnabled)}><Text style={{color:colors.orange,fontWeight:'600'}}>{day.locationEnabled?'Turn location off':'Use my location'}</Text></Pressable><Text style={{color:colors.muted,flex:1}}>{day.locationStatus}</Text></View>
-        {!day.userPoint && <View style={{marginBottom:8}}><Text style={{color:colors.muted}}>Starting building (optional)</Text><ScrollView horizontal showsHorizontalScrollIndicator={false}>{[{name:''},...day.buildings].map(b=><Pressable key={b.name} onPress={()=>day.setManualBuilding(b.name)} style={{padding:8,marginRight:6,borderWidth:1,borderColor:day.manualBuilding===b.name?colors.orange:colors.line,borderRadius:8}}><Text>{b.name||'None'}</Text></Pressable>)}</ScrollView></View>}
         {late && minutesLate != null ? (
           <View style={[styles.freeCard, styles.conflictCard]}>
             <View style={styles.freeCopy}>

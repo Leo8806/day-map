@@ -146,8 +146,6 @@ export const authApi = {
 export type Feasibility = 'fits' | 'tight' | 'wont_make_it' | 'unknown';
 
 export type DiscoveryEvent = {
-  current_walk_minutes?: number;
-  walk_origin?: string;
   event_id: number;
   title: string;
   description: string;
@@ -172,12 +170,6 @@ export type DiscoveryEvent = {
     unverified_routes: { with?: string; reason?: string }[];
   };
 };
-
-export function isOverlapError(error: unknown): boolean {
-  if (!(error instanceof ApiError) || error.status !== 409) return false;
-  const detail = (error.data as {detail?: DiscoveryEvent['conflicts']} | null)?.detail;
-  return detail?.warnings?.some(w => w.type === 'time_overlap') ?? false;
-}
 
 export type TravelLeg = {
   minutes: number | null;
@@ -227,7 +219,7 @@ export const discoveryApi = {
 };
 
 export const scheduleApi = {
-  list: () => api<ScheduleItem[]>(`/schedule?${new URLSearchParams({start: startOfCampusDayStamp(), end: endOfCampusDayStamp()})}`),
+  list: () => api<ScheduleItem[]>('/schedule'),
   add: (eventId: number, override = false) =>
     api<{ message: string }>('/schedule/events', {
       method: 'POST',
