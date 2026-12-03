@@ -1,5 +1,6 @@
 """Run with: python -m unittest discover -s tests -v (from backend/)."""
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -7,6 +8,8 @@ from sqlalchemy.pool import StaticPool
 from models import Base, User, Event, CalendarCommitment, ScheduledEvent, SavedEvent
 from routers.discovery import free_time, rank, reminders, alternatives, swap_event, SwapInput
 from fastapi import BackgroundTasks, HTTPException
+from routers.planning import add_to_schedule
+from schemas import ScheduleAddInput
 
 
 class DiscoveryTests(unittest.TestCase):
@@ -73,6 +76,34 @@ class DiscoveryTests(unittest.TestCase):
         self.db.add(SavedEvent(user_id=self.user.id, event_id=saved.id)); self.db.commit()
         rows = reminders(60, self.user, self.db)
         self.assertEqual([r['event_id'] for r in rows], [saved.id])
+
+    def test_add_without_overlap_allows_travel_warnings(self):
+        begin = self.now + timedelta(days=1)
+        for offset, minutes in ((0, None), (4, 20)):
+            start = begin + timedelta(hours=offset)
+            event = self.event('Candidate', start, start + timedelta(hours=1))
+            self.db.add(CalendarCommitment(user_id=self.user.id, title='Class', location='Unknown',
+                        start_time=start - timedelta(hours=1), end_time=start, source='google'))
+            self.db.commit()
+            with patch('routers.planning.travel', return_value={'minutes': minutes, 'status': 'unknown' if minutes is None else 'ok'}):
+                result = add_to_schedule(ScheduleAddInput(event_id=event.id), BackgroundTasks(), self.user, self.db)
+            self.assertEqual(result['event_id'], event.id)
+            self.assertTrue(result['conflicts']['warnings'] or result['conflicts']['unverified_routes'])
+            entry = self.db.query(ScheduledEvent).filter_by(event_id=event.id).one()
+            self.assertFalse(entry.conflict_overridden)
+
+    def test_add_overlapping_google_event_requires_override(self):
+        begin = self.now + timedelta(days=1)
+        event = self.event('Candidate', begin, begin + timedelta(hours=1))
+        self.db.add(CalendarCommitment(user_id=self.user.id, title='Class', location='',
+                    start_time=begin, end_time=begin + timedelta(hours=1), source='google'))
+        self.db.commit()
+        with self.assertRaises(HTTPException) as caught:
+            add_to_schedule(ScheduleAddInput(event_id=event.id), BackgroundTasks(), self.user, self.db)
+        self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.detail['warnings'][0]['type'], 'time_overlap')
+        add_to_schedule(ScheduleAddInput(event_id=event.id, override_conflicts=True), BackgroundTasks(), self.user, self.db)
+        self.assertTrue(self.db.query(ScheduledEvent).filter_by(event_id=event.id).one().conflict_overridden)
 
     def test_swap_atomic_and_override(self):
         begin = self.now + timedelta(days=1)

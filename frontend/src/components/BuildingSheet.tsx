@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { ApiError, api, type DiscoveryEvent } from '../api';
+import { api, type DiscoveryEvent } from '../api';
 import { campusBuildingId, type Building } from '../data';
 import { fitLabel, isOnSchedule, toneForFeasibility, useDay } from '../day';
 import { colors } from '../theme';
 import { campusRange } from '../time';
 import { useAuth } from '../auth';
+import { isOverlapError } from '../scheduling';
 
 type Attendee = { id: number; name: string; avatar_url?: string };
 
@@ -59,13 +60,15 @@ export function BuildingSheet({
 
   async function addEvent(eventId: number, override = false) {
     setBusyId(eventId);
+    setOverrideId(null);
+    setErrorMessage(null);
     try {
       await day.add(eventId, override);
       setErrorMessage(null);
       setOverrideId(null);
       onAdded();
     } catch (error) {
-      if (error instanceof ApiError && error.status === 409) {
+      if (isOverlapError(error)) {
         setOverrideId(eventId);
         setErrorMessage('Scheduling conflict');
       } else {
@@ -100,20 +103,12 @@ export function BuildingSheet({
               added={isOnSchedule(day.schedule, event.event_id)}
               busy={busyId === event.event_id}
               onPress={() => onOpenEvent(String(event.event_id))}
-              onAdd={() => {
-                const blocked = !day.isEmptyDay && (event.feasibility === 'wont_make_it' || event.feasibility === 'unknown');
-                if (blocked) {
-                  setOverrideId(event.event_id);
-                  setErrorMessage('Scheduling conflict');
-                  return;
-                }
-                void addEvent(event.event_id, false);
-              }}
+              onAdd={() => void addEvent(event.event_id, false)}
             />
           ))}</ScrollView>
           {errorMessage ? <Text style={styles.conflictText}>{errorMessage}</Text> : null}
           {overrideId != null ? (
-            <Pressable style={styles.anyway} onPress={() => void addEvent(overrideId, true)}>
+            <Pressable style={styles.anyway} disabled={busyId != null} onPress={() => void addEvent(overrideId, true)}>
               <Text style={styles.anywayText}>Add anyway</Text>
             </Pressable>
           ) : null}

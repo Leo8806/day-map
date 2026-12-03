@@ -2,10 +2,11 @@ import { SocialPanel } from './SocialPanel';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { ApiError, type DiscoveryEvent } from '../api';
+import { type DiscoveryEvent } from '../api';
 import { fitLabel, useDay } from '../day';
 import { colors } from '../theme';
 import { campusRange } from '../time';
+import { hasTimeOverlap, isOverlapError } from '../scheduling';
 
 export function EventDetail({
   eventId,
@@ -24,7 +25,9 @@ export function EventDetail({
   const event = day.events.find((item) => String(item.event_id) === eventId);
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState<string | null>(null);
+  const [overlapConfirmed, setOverlapConfirmed] = useState(false);
   if (!event) return null;
+  const overlaps = hasTimeOverlap(event) || overlapConfirmed;
   const emptyFit = day.isEmptyDay;
   const label = emptyFit ? 'fits' : fitLabel(event);
 
@@ -80,8 +83,7 @@ export function EventDetail({
           <>
             <Pressable
               onPress={() => {
-                const blocked = !emptyFit && (event.feasibility === 'wont_make_it' || event.feasibility === 'unknown');
-                void save(event.event_id, blocked || conflict != null);
+                void save(event.event_id, overlaps);
               }}
               disabled={busy}
               style={styles.add}
@@ -90,7 +92,7 @@ export function EventDetail({
                 <ActivityIndicator color={colors.white} />
               ) : (
                 <Text style={styles.addText}>
-                  {!emptyFit && (event.feasibility === 'wont_make_it' || event.feasibility === 'unknown' || conflict)
+                  {overlaps
                     ? 'Add anyway'
                     : 'Add to my day'}
                 </Text>
@@ -107,10 +109,11 @@ export function EventDetail({
     try {
       await day.add(id, override);
       setConflict(null);
+      setOverlapConfirmed(false);
       onAdd();
     } catch (error) {
-      if (error instanceof ApiError && error.status === 409) setConflict('Scheduling conflict');
-      else setConflict(error instanceof Error ? error.message : 'Could not add this event');
+      if (isOverlapError(error)) { setOverlapConfirmed(true); setConflict('Scheduling conflict'); }
+      else { setOverlapConfirmed(false); setConflict(error instanceof Error ? error.message : 'Could not add this event'); }
     } finally {
       setBusy(false);
     }

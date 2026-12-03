@@ -246,11 +246,11 @@ def add_to_schedule(body: ScheduleAddInput, background_tasks: BackgroundTasks,
     if db.scalar(select(ScheduledEvent).where(ScheduledEvent.user_id == user.id, ScheduledEvent.event_id == event.id)):
         raise HTTPException(409, "Event already scheduled")
     report = conflict_report(db, user.id, event_data(event))
-    if report["warnings"] and not body.override_conflicts:
+    overlaps = any(warning["type"] == "time_overlap" for warning in report["warnings"])
+    if overlaps and not body.override_conflicts:
         raise HTTPException(409, {"message": "Scheduling conflict; set override_conflicts=true to add anyway", **report})
-    if report["unverified_routes"] and not body.override_conflicts:
-        raise HTTPException(409, {"message": "Travel feasibility could not be verified; confirm to add anyway", **report})
-    db.add(ScheduledEvent(user_id=user.id, event_id=event.id, conflict_overridden=body.override_conflicts))
+    # Travel warnings remain in the report, but do not require an override.
+    db.add(ScheduledEvent(user_id=user.id, event_id=event.id, conflict_overridden=overlaps and body.override_conflicts))
     db.commit()
     background_tasks.add_task(google_mirror.reconcile, user.id)
     return {"message": "Event added to schedule", "event_id": event.id, "conflicts": report}

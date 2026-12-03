@@ -3,11 +3,12 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from '
 import * as Location from 'expo-location';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 
-import { ApiError, discoveryApi, type DiscoveryEvent } from '../api';
+import { discoveryApi, type DiscoveryEvent } from '../api';
 import { campusBuildingId } from '../data';
 import { fitLabel, useDay } from '../day';
 import { colors } from '../theme';
 import { campusClock, campusRange } from '../time';
+import { hasTimeOverlap, isOverlapError } from '../scheduling';
 import type { CampusMapProps } from './CampusMap.web';
 
 const CAMPUS = {
@@ -160,6 +161,7 @@ export function CampusMap({
 
   async function add(eventId: number, override: boolean) {
     setBusyId(eventId);
+    setConflictId(null);
     setNotice(null);
     try {
       await day.add(eventId, override);
@@ -167,13 +169,9 @@ export function CampusMap({
       setAlternatives([]);
       onAdded();
     } catch (error) {
-      if (error instanceof ApiError && error.status === 409 && !override) {
-        if (error.message.toLowerCase().includes('already scheduled')) {
-          setNotice('Already on your day');
-        } else {
-          setConflictId(eventId);
-          setNotice('Scheduling conflict');
-        }
+      if (isOverlapError(error)) {
+        setConflictId(eventId);
+        setNotice('Scheduling conflict');
       } else {
         setNotice(error instanceof Error ? error.message : 'Could not add this event');
       }
@@ -386,7 +384,7 @@ export function CampusMap({
             <>
               {preview.slice(0, 3).map((event) => {
                 const saved = onDay(event.event_id);
-                const blocked = !saved && !isEmptyDay && (event.feasibility === 'wont_make_it' || event.feasibility === 'unknown');
+                const overlaps = !saved && conflictId === event.event_id;
                 return (
                 <View key={event.event_id} style={styles.miniRow}>
                   <Pressable onPress={() => onOpenEvent(String(event.event_id))} style={styles.miniCopy}>
@@ -395,22 +393,17 @@ export function CampusMap({
                     <Text style={styles.badge}>{saved ? 'on your day' : isEmptyDay ? 'fits' : fitLabel(event)}</Text>
                   </Pressable>
                   <Pressable
-                    style={[styles.miniPlus, saved && styles.miniPlusSaved]}
+                    style={[styles.miniPlus, saved && styles.miniPlusSaved, overlaps && { width: 105 }]}
                     disabled={busyId === event.event_id || saved}
                     onPress={() => {
                       if (saved) return;
-                      if (blocked && conflictId !== event.event_id) {
-                        setConflictId(event.event_id);
-                        setNotice('Scheduling conflict');
-                        return;
-                      }
-                      void add(event.event_id, conflictId === event.event_id);
+                      void add(event.event_id, overlaps);
                     }}
                   >
                     {busyId === event.event_id ? (
                       <ActivityIndicator color={colors.white} />
                     ) : (
-                      <Text style={styles.miniPlusText}>{saved ? '✓' : conflictId === event.event_id ? '!' : '+'}</Text>
+                      <Text style={[styles.miniPlusText, overlaps && { fontSize: 12 }]}>{saved ? '✓' : overlaps ? 'Add anyway' : '+'}</Text>
                     )}
                   </Pressable>
                 </View>
@@ -487,7 +480,7 @@ function EventPreview({
           <View style={styles.onDay}>
             <Text style={styles.onDayText}>✓  On your day</Text>
           </View>
-        ) : blocked || conflict ? (
+        ) : hasTimeOverlap(event) || conflict ? (
           <>
             <Pressable style={styles.secondary} onPress={onAlternatives}>
               <Text style={styles.secondaryText}>Find alternatives</Text>
